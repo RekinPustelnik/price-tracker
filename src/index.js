@@ -1,6 +1,6 @@
 import { scrapePrice, isZalandoDomain } from './scraper.js';
 import { getProducts, getDomainConfig, updatePrice, incrementErrorCount } from './sheets.js';
-import { sendPriceAlert, sendErrorAlert, sendSummary } from './discord.js';
+import { sendPriceAlert, sendErrorAlert } from './discord.js';
 
 const ERROR_ALERT_THRESHOLD = 5;
 
@@ -333,11 +333,6 @@ async function main() {
   console.log(`Zablokowane (Anti-bot): ${stats.blocked}`);
   console.log(`Inne błędy: ${stats.otherErrors}`);
 
-  if (!isDryRun) {
-    await sendSummary(stats);
-  } else {
-    console.log('[DRY-RUN] Pomijam wysyłkę podsumowania na Discord');
-  }
   console.log('\n=== Price Tracker — Koniec ===');
 }
 

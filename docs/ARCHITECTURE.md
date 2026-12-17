@@ -114,7 +114,7 @@ Odpowiada za sterowanie całym procesem wykonawczym:
      - Wysyła alert na Discord (`sendPriceAlert`).
      - Aktualizuje arkusz (`updatePrice`) zapisując nowe ceny, rabaty, datę sprawdzenia oraz zerując licznik błędów do `0`.
    - Wprowadza opóźnienie 500 ms (`setTimeout`) pomiędzy zapytaniami.
-4. **Raportowanie**: Zbiera statystyki przebiegu i przesyła podsumowanie przez `sendSummary(stats)`.
+4. **Raportowanie**: Zbiera statystyki przebiegu i wypisuje je w logu konsoli (bez powiadomienia na Discordzie).
 
 ---
 
@@ -180,8 +180,6 @@ Wysyła estetyczne powiadomienia (Embedy) na webhook Discord:
 - **Alert o błędach (`sendErrorAlert`)**:
   - Czerwony pasek ostrzegawczy wysyłany po osiągnięciu 5 kolejnych błędów dla produktu.
   - Informuje o powodzie (np. brak selektora, błąd selektora, timeout).
-- **Raport podsumowujący (`sendSummary`)**:
-  - Wysyłany po zakończeniu pętli, informuje o liczbie sprawdzonych pozycji, spadków cen, alertów i ewentualnych problemów.
 
 ---
 
@@ -228,11 +226,6 @@ sequenceDiagram
             end
         end
         Engine->>Engine: sleep(500ms)
-    end
-
-    opt Wykryto spadki cen lub błędy
-        Engine->>Discord: sendSummary(stats)
-        Discord-->>Engine: 204 No Content
     end
 ```
 
