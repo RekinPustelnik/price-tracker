@@ -12,6 +12,7 @@
   "dependencies": {
     "cheerio": "^1.0.0",
     "googleapis": "^140.0.0",
+    "impit": "^0.14.10",
     "node-fetch": "^2.7.0"
   },
   "engines": {

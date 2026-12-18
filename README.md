@@ -136,9 +136,11 @@ npm install
 cp .env.example .env
 # Edytuj plik .env i wklej swoje klucze
 
-# 3. Uruchomienie sprawdzania cen
-npm run check
+# 3. Uruchomienie sprawdzania cen (kod sam nie czyta .env, więc podaj plik jawnie; Node 20.6+)
+node --env-file=.env src/index.js
 ```
+
+**Domeny z ochroną antybotową (np. next.pl, zara.com):** bez klucza `SCRAPER_API_KEY` bot pobiera stronę bezpośrednio z emulacją przeglądarki (Impit: odcisk TLS/HTTP2 Chrome/Firefox, ciasteczka sesyjne). Z domowego IP zwykle to wystarcza. Jeśli nadal jest blokada, w logu pojawi się `zablokowana mimo emulacji przeglądarki`. Z kluczem `SCRAPER_API_KEY` działa dotychczasowa ścieżka przez ScraperAPI.
 
 ---
 

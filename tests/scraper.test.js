@@ -91,4 +91,96 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(res.price, 214);
 }
 
+// 7. next.pl bez SCRAPER_API_KEY: bezpośrednie pobranie (emulacja przeglądarki) zwraca cenę
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const calls = [];
+    const res = await scrapePrice(
+      'https://www.next.pl/pl/style/sv090352/v45077',
+      '[data-testid="product-now-price"] > span:not([data-testid="product-now-price-now-text"])',
+      '',
+      'next.pl',
+      {
+        retryDelayMs: 0,
+        fetchImpl: async (url, init) => {
+          calls.push({ url, init });
+          return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            text: async () => '<html><head><title>Portfel Wallace i Gromit</title></head><body><div data-testid="product-now-price"><span data-testid="product-now-price-now-text">Teraz</span><span>214 zł</span></div></body></html>',
+          };
+        },
+      }
+    );
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://www.next.pl/pl/style/sv090352/v45077', 'Bez proxy: pobieramy bezpośrednio URL produktu');
+    assert.ok(!('User-Agent' in (calls[0].init.headers ?? {})), 'Nagłówki nie nadpisują User-Agent emulowanej przeglądarki');
+    assert.equal(res.price, 214);
+    assert.equal(res.blocked, false);
+    assert.equal(res.error, null);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 8. next.pl bez klucza, strona blokady na każdej próbie -> blocked: true (bez nabijania błędów w arkuszu)
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    let calls = 0;
+    const res = await scrapePrice(
+      'https://www.next.pl/pl/style/sv090352/v45077',
+      '[data-testid="product-now-price"] > span',
+      '',
+      'next.pl',
+      {
+        retryDelayMs: 0,
+        fetchImpl: async () => {
+          calls++;
+          return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' };
+        },
+      }
+    );
+    assert.equal(calls, 3, 'Trzy próby (rotacja profili przeglądarki)');
+    assert.equal(res.blocked, true);
+    assert.equal(res.price, null);
+    assert.match(res.error, /zablokowana/);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 9. next.pl bez klucza, strona pobrana, ale bez ceny (np. render po stronie klienta) -> zwykły błąd, nie blokada
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const res = await scrapePrice(
+      'https://www.next.pl/pl/style/sv090352/v45077',
+      '[data-testid="product-now-price"] > span',
+      '',
+      'next.pl',
+      {
+        retryDelayMs: 0,
+        fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '<html><head><title>Next</title></head><body><div id="root"></div></body></html>' }),
+      }
+    );
+    assert.equal(res.blocked, false);
+    assert.equal(res.price, null);
+    assert.ok(res.error);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 10. impit-fetch: fabryka zwraca funkcję zgodną z fetch
+{
+  const { createImpitFetch } = await import('../src/impit-fetch.js');
+  assert.equal(typeof createImpitFetch(), 'function');
+}
+
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

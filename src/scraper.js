@@ -3,6 +3,7 @@
 // =============================================================================
 
 import * as cheerio from 'cheerio';
+import { getBrowserFetch } from './impit-fetch.js';
 
 // Rotacja User-Agentów żeby zmniejszyć ryzyko blokady
 const USER_AGENTS = [
@@ -16,7 +17,8 @@ const TIMEOUT_MS = 45_000;
 const TIMEOUT_RENDER_MS = 90_000;
 
 // Domeny SPA / z zaawansowaną ochroną antybotową (Akamai/Cloudflare/PerimeterX),
-// wymagające renderowania JavaScript w przeglądarce (ScraperAPI z render=true).
+// wymagające renderowania JavaScript w przeglądarce (ScraperAPI z render=true). Bez klucza ScraperAPI
+// próbujemy pobrać stronę bezpośrednio z emulacją przeglądarki (impit-fetch.js).
 // Bezpośredni fetch zwraca challenge bota (Akamai/PerimeterX) lub kod 403 zamiast HTML z ceną.
 const JS_RENDER_DOMAINS = [
   'zara.com',
@@ -130,14 +132,36 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
   if (needsRender) {
     const scraperApiKey = options.scraperApiKey ?? process.env.SCRAPER_API_KEY;
     if (!scraperApiKey) {
-      console.log(`  ⚠ Domena ${domain} wymaga ScraperAPI z render=true, ale brak SCRAPER_API_KEY`);
-      return {
-        price: null,
-        discount: null,
-        ogImage: null,
-        blocked: true,
-        error: `Domena ${domain} wymaga renderowania JS (ScraperAPI z render=true), ale brak klucza SCRAPER_API_KEY`,
-      };
+      // Bez klucza ScraperAPI (np. lokalny run z domowego IP): bezpośrednie pobranie z emulacją przeglądarki.
+      console.log(`  → Domena ${domain} bez klucza ScraperAPI — próba bezpośrednia (emulacja przeglądarki)...`);
+      const origin = new URL(url).origin;
+      const directResult = await fetchAndParse(
+        url, selector, discountSelector,
+        { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': origin + '/' },
+        3, domain, url, TIMEOUT_MS,
+        { ...fetchOptions, fetchImpl: options.fetchImpl ?? getBrowserFetch() },
+      );
+      if (directResult.price !== null) {
+        return {
+          price: directResult.price,
+          discount: directResult.discount,
+          sellerName: directResult.sellerName,
+          ogImage: directResult.ogImage,
+          blocked: false,
+          error: null,
+        };
+      }
+      if (directResult.allBlocked) {
+        console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki (ustaw SCRAPER_API_KEY lub uruchom z domowego IP)`);
+        return {
+          price: null,
+          discount: null,
+          ogImage: null,
+          blocked: true,
+          error: `Domena ${domain} zablokowana przez zabezpieczenia antybotowe mimo emulacji przeglądarki (brak klucza SCRAPER_API_KEY)`,
+        };
+      }
+      return { price: null, discount: null, ogImage: null, blocked: false, error: directResult.lastError };
     }
 
     console.log(`  → Domena SPA — ScraperAPI z render=true...`);
