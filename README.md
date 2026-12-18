@@ -158,7 +158,7 @@ price-tracker/
 │   ├── index.js              # Główny skrypt orkiestrujący
 │   ├── scraper.js            # Pobieranie stron, nagłówki, fallback ScraperAPI, parser
 │   ├── sheets.js             # Komunikacja z Google Sheets API v4
-│   └── discord.js            # Wysyłanie powiadomień i podsumowań na Discord
+│   └── discord.js            # Wysyłanie powiadomień na Discord
 ├── .env.example              # Szablon zmiennych środowiskowych
 ├── package.json              # Zależności i skrypty npm
 └── README.md                 # Główny dokument repozytorium
