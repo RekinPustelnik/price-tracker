@@ -11,6 +11,7 @@ import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import * as cheerio from 'cheerio';
 import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock } from '../src/scraper.js';
+import { getBrowserFetch } from '../src/impit-fetch.js';
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -45,7 +46,8 @@ async function main() {
       url = url.trim();
       if (!url) {
         console.error('✗ Błąd: URL jest wymagany!');
-        process.exit(1);
+        process.exitCode = 1;
+        return;
       }
 
       selector = await rl.question('🎯 Podaj selektor CSS ceny (np. .price, span.current-price): ');
@@ -60,7 +62,8 @@ async function main() {
 
   if (!url) {
     console.error('✗ Podaj poprawny URL.');
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   let parsedUrl;
@@ -68,7 +71,8 @@ async function main() {
     parsedUrl = new URL(url);
   } catch (err) {
     console.error(`✗ Błędny format URL: "${url}" (${err.message})`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   const hostname = parsedUrl.hostname.replace(/^www\./, '');
@@ -78,36 +82,58 @@ async function main() {
   console.log(`   Selektor rabatu: ${discountSelector || '(brak)'}\n`);
 
   console.log('⏳ Pobieranie strony...');
-  const startTime = performance.now();
 
-  let response;
+  const isBlockedStatus = (status) => [400, 401, 403, 406, 429, 503].includes(status);
+  const download = async (fetchFn, headers) => {
+    const started = performance.now();
+    const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(30_000), redirect: 'follow' });
+    const body = res.ok ? await res.text() : '';
+    return { res, body, ms: Math.round(performance.now() - started) };
+  };
+
+  let attempt;
   try {
-    response = await fetch(url, {
-      headers: buildHeaders(url),
-      signal: AbortSignal.timeout(30_000),
-      redirect: 'follow',
-    });
+    attempt = await download(fetch, buildHeaders(url));
   } catch (err) {
     console.error(`\n✗ Błąd połączenia HTTP: ${err.message}`);
-    process.exit(1);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`✓ Otrzymano odpowiedź HTTP ${attempt.res.status} ${attempt.res.statusText} (${attempt.ms} ms)`);
+
+  // Zwykły fetch zablokowany? Bot dla domen antybotowych używa emulacji przeglądarki (Impit), więc sprawdzamy to samo.
+  const blocked = isBlockedStatus(attempt.res.status) || (attempt.res.ok && detectBotBlock(attempt.res.status, attempt.body));
+  let usedBrowser = false;
+  if (blocked) {
+    console.log('↻ Zwykły fetch zablokowany — ponawiam z emulacją przeglądarki (Impit)...');
+    try {
+      const retry = await download(getBrowserFetch(), {
+        'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
+        'Referer': parsedUrl.origin + '/',
+      });
+      attempt = retry;
+      usedBrowser = true;
+      console.log(`✓ Impit: HTTP ${retry.res.status} ${retry.res.statusText} (${retry.ms} ms)`);
+    } catch (err) {
+      console.error(`✗ Impit: ${err.message}`);
+    }
   }
 
-  const durationMs = Math.round(performance.now() - startTime);
-  console.log(`✓ Otrzymano odpowiedź HTTP ${response.status} ${response.statusText} (${durationMs} ms)`);
-
+  const { res: response, body: html } = attempt;
   if (!response.ok) {
     console.error(`✗ Serwer zwrócił błąd HTTP ${response.status}`);
-    if ([400, 401, 403, 406, 429, 503].includes(response.status)) {
-      console.log('⚠️  Wygląda na to, że sklep aktywował ochronę antybotową (np. Cloudflare / Akamai).');
-      console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env.');
+    if (isBlockedStatus(response.status)) {
+      console.log('⚠️  Wygląda na to, że sklep aktywował ochronę antybotową (np. Cloudflare / Akamai)' + (usedBrowser ? ' — także dla emulacji przeglądarki.' : '.'));
+      console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env lub z prawdziwej przeglądarki (Playwright).');
     }
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
-  const html = await response.text();
+  if (usedBrowser) console.log('✓ Strona pobrana przez emulację przeglądarki (Impit) — tak samo pobierze ją bot.');
   if (detectBotBlock(response.status, html)) {
     console.log('\n⚠️  Wykryto stronę blokady/challenge antybotowego (Akamai / Cloudflare / Next error page) mimo HTTP 200.');
-    console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env.');
+    console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env lub z prawdziwej przeglądarki (Playwright).');
   }
   const $ = cheerio.load(html);
 
@@ -216,5 +242,5 @@ async function main() {
 
 main().catch((err) => {
   console.error('\nNieoczekiwany błąd:', err);
-  process.exit(1);
+  process.exitCode = 1;
 });
