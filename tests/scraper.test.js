@@ -242,10 +242,12 @@ assert.equal(detectBotBlock(404), false);
 // 13. browser-fetch: uruchamia przeglądarkę raz, czeka na stronę, zamyka strony i przeglądarkę
 {
   const { createBrowserFetch, browserFallbackEnabled } = await import('../src/browser-fetch.js');
-  const log = { launches: [], pagesOpened: 0, pagesClosed: 0, browserClosed: 0, contexts: [] };
+  const log = { launches: [], pagesOpened: 0, pagesClosed: 0, browserClosed: 0, contexts: [], visited: [], mouseMoves: 0 };
   const makePage = (html, status) => ({
     evaluate: async () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36',
-    goto: async () => ({ status: () => status, statusText: () => (status === 200 ? 'OK' : 'Forbidden') }),
+    goto: async (target) => { log.visited.push(target); return { status: () => status, statusText: () => (status === 200 ? 'OK' : 'Forbidden') }; },
+    waitForTimeout: async () => {},
+    mouse: { move: async () => { log.mouseMoves++; }, wheel: async () => {} },
     waitForLoadState: async () => {},
     waitForFunction: async () => {},
     content: async () => html,
@@ -277,6 +279,12 @@ assert.equal(detectBotBlock(404), false);
   assert.match(await r2.text(), /214 zł/);
   await fetchViaBrowser.close();
   assert.equal(log.browserClosed, 1);
+  assert.deepEqual(
+    log.visited,
+    ['https://www.next.pl/', 'https://www.next.pl/a', 'https://www.next.pl/b'],
+    'Rozgrzewka (strona główna) tylko raz na domenę, potem strony produktów',
+  );
+  assert.ok(log.mouseMoves > 0, 'Podczas rozgrzewki symulowany jest ruch myszy');
   assert.equal(log.pagesClosed, log.pagesOpened, 'Wszystkie otwarte strony zostały zamknięte');
 
   // prawdziwa blokada (krótka treść / wykryta przez looksBlocked) zostaje błędem

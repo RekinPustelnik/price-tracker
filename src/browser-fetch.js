@@ -29,8 +29,33 @@ export function browserFallbackEnabled(env = process.env) {
  *   looksBlocked?: (html: string) => boolean,   // czy HTML to strona blokady (po JS-owych przekierowaniach)
  * }} [options]
  */
-export function createBrowserFetch({ launcher, channels = DEFAULT_CHANNELS, looksBlocked = () => false } = {}) {
+export function createBrowserFetch({ launcher, channels = DEFAULT_CHANNELS, looksBlocked = () => false, warmup = true } = {}) {
   let session = null; // Promise<{ browser, context }>
+  const warmedOrigins = new Set();
+  const pause = (page, min, max) => page.waitForTimeout(min + Math.random() * (max - min));
+
+  /**
+   * Akamai nie ufa "zimnej" sesji, która od razu otwiera głęboki link bez żadnej aktywności. Wchodzimy więc
+   * najpierw na stronę główną i zachowujemy się jak człowiek (ruch myszy, przewijanie), dzięki czemu skrypt
+   * antybotowy zdąży wysłać telemetrię i ustawić ciasteczka sesyjne.
+   */
+  async function warmUp(page, origin) {
+    if (!warmup || warmedOrigins.has(origin)) return;
+    warmedOrigins.add(origin);
+    try {
+      await page.goto(origin + '/', { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+      await pause(page, 1200, 2500);
+      for (let i = 0; i < 4; i++) {
+        await page.mouse.move(150 + Math.random() * 900, 120 + Math.random() * 500, { steps: 12 + Math.floor(Math.random() * 10) });
+        await pause(page, 150, 500);
+      }
+      await page.mouse.wheel(0, 300 + Math.random() * 400);
+      await pause(page, 800, 1600);
+    } catch {
+      // rozgrzewka jest best-effort
+    }
+  }
 
   async function ensureSession() {
     session ??= (async () => {
@@ -74,7 +99,9 @@ export function createBrowserFetch({ launcher, channels = DEFAULT_CHANNELS, look
     const { context } = await ensureSession();
     const page = await context.newPage();
     try {
-      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS });
+      const origin = new URL(url).origin;
+      await warmUp(page, origin);
+      const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: NAV_TIMEOUT_MS, referer: origin + '/' });
       // Akamai/SPA: poczekaj na dokończenie skryptów i pojawienie się ceny.
       await page.waitForLoadState('networkidle', { timeout: SETTLE_MS }).catch(() => {});
       await page.waitForFunction(() => /\d\s*(zł|PLN)/i.test(document.body?.innerText ?? ''), null, { timeout: PRICE_WAIT_MS }).catch(() => {});
