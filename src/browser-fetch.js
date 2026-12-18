@@ -15,11 +15,22 @@ const PRICE_WAIT_MS = 8_000;
 
 const DEFAULT_CHANNELS = process.env.BROWSER_CHANNEL ? [process.env.BROWSER_CHANNEL] : ['chrome', 'msedge'];
 
-/** Czy przeglądarkowy fallback jest dozwolony (domyślnie tak, poza CI i gdy BROWSER_FALLBACK=0). */
+/**
+ * Tryb pobierania: "local" (domyślnie poza CI; domowe IP, darmowe metody lokalne przed ScraperAPI)
+ * albo "cloud" (GitHub Actions / CI; ScraperAPI od razu dla domen antybotowych).
+ * Wymusisz go zmienną SCRAPE_MODE=local|cloud albo flagą --local / --cloud przy uruchomieniu.
+ */
+export function scrapeMode(env = process.env) {
+  const forced = String(env.SCRAPE_MODE ?? '').toLowerCase();
+  if (forced === 'local' || forced === 'cloud') return forced;
+  return env.CI ? 'cloud' : 'local';
+}
+
+/** Czy przeglądarkowy fallback jest dozwolony (tylko w trybie lokalnym i gdy BROWSER_FALLBACK nie jest 0). */
 export function browserFallbackEnabled(env = process.env) {
   if (env.BROWSER_FALLBACK === '0') return false;
   if (env.BROWSER_FALLBACK === '1') return true;
-  return !env.CI;
+  return scrapeMode(env) === 'local';
 }
 
 /**

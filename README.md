@@ -140,11 +140,16 @@ cp .env.example .env
 node --env-file=.env src/index.js
 ```
 
-**Domeny z ochroną antybotową (np. next.pl, zara.com):** bez klucza `SCRAPER_API_KEY` bot próbuje po kolei:
-1. pobrania z emulacją przeglądarki (Impit: odcisk TLS/HTTP2 Chrome/Firefox, ciasteczka sesyjne),
-2. jeśli to zablokowane (np. Akamai wymaga wykonania JavaScriptu): **prawdziwej przeglądarki bez okna**. Używa zainstalowanego Chrome, a gdy go nie ma, Edge'a (`playwright-core`, nic się nie pobiera). Działa tylko lokalnie. W GitHub Actions (`CI`) jest wyłączona, a `BROWSER_FALLBACK=0` wyłącza ją także lokalnie (`BROWSER_FALLBACK=1` wymusza). Kanał możesz wskazać zmienną `BROWSER_CHANNEL` (`chrome` lub `msedge`).
+**Tryby pobierania: `local` i `cloud`.** Z domowego IP część sklepów (np. guess.com, gildia.pl, zara.com) przepuszcza emulację przeglądarki lub prawdziwą przeglądarkę, a z chmury (GitHub Actions) blokuje wszystko. Dlatego:
 
-Jeśli i to zawiedzie, w logu pojawi się `zablokowana mimo emulacji przeglądarki i przeglądarki headless`. Z kluczem `SCRAPER_API_KEY` działa dotychczasowa ścieżka przez ScraperAPI.
+| Tryb | Kiedy | Kolejność metod |
+|---|---|---|
+| `local` | domyślnie poza CI (twój komputer, Harmonogram zadań) | zwykły fetch → emulacja przeglądarki (Impit) → przeglądarka bez okna (zainstalowany Chrome/Edge, z udawaną aktywnością) → **ScraperAPI dopiero na końcu** (jeśli jest klucz) |
+| `cloud` | domyślnie w CI (GitHub Actions) | zwykły fetch → Impit → ScraperAPI (domeny z listy `JS_RENDER_DOMAINS` od razu ScraperAPI z `render=true`) |
+
+Tryb wymusisz zmienną `SCRAPE_MODE=local|cloud` albo flagą `--local` / `--cloud` (np. `node --env-file=.env src/index.js --local`). `BROWSER_FALLBACK=0` wyłącza tylko przeglądarkę headless, a `BROWSER_CHANNEL=chrome|msedge` wskazuje, której użyć. Domena, na której wszystkie metody zawiodły, jest pomijana do końca przebiegu, żeby kolejne produkty nie traciły czasu.
+
+Testowanie z GitHuba: workflow `🔎 Diagnostyka pobierania (Impit)` sprawdza, czy podane strony przechodzą z runnera Actions (raport na gałęzi `probe-report`).
 
 ---
 

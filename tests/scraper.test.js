@@ -41,6 +41,7 @@ assert.equal(detectBotBlock(404), false);
     'next.pl',
     {
       scraperApiKey: 'test-key',
+      mode: 'cloud',
       retryDelayMs: 0,
       fetchImpl: async (url) => {
         seenUrls.push(url);
@@ -65,6 +66,7 @@ assert.equal(detectBotBlock(404), false);
     'next.pl',
     {
       scraperApiKey: 'test-key',
+      mode: 'cloud',
       retryDelayMs: 0,
       fetchImpl: async () => {
         attempt++;
@@ -389,6 +391,73 @@ assert.equal(detectBotBlock(404), false);
   } finally {
     if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
   }
+}
+
+// 18. Tryb lokalny z kluczem ScraperAPI: najpierw metody lokalne (darmowe), ScraperAPI nie jest wołane
+{
+  const seen = [];
+  const res = await scrapePrice('https://www.zara.com/pl/pl/produkt-p1.html', '.price', '', 'zara.com', {
+    scraperApiKey: 'test-key',
+    mode: 'local',
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      seen.push(url);
+      return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">199,00 zł</span></body></html>' };
+    },
+  });
+  assert.equal(res.price, 199);
+  assert.equal(seen.length, 1);
+  assert.ok(!seen[0].includes('scraperapi.com'), 'ScraperAPI nie jest używane, gdy metody lokalne działają');
+}
+
+// 19. Tryb lokalny z kluczem: lokalne zablokowane (Impit i przeglądarka) -> dopiero wtedy ScraperAPI
+{
+  const seen = [];
+  const res = await scrapePrice('https://www.next.pl/pl/style/q/9', '.price', '', 'next.pl', {
+    scraperApiKey: 'test-key',
+    mode: 'local',
+    retryDelayMs: 0,
+    blockedDomains: new Set(),
+    fetchImpl: async (url) => {
+      seen.push(url);
+      if (url.includes('scraperapi.com')) {
+        return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">214 zł</span></body></html>' };
+      }
+      return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' };
+    },
+    browserFetchImpl: async () => { seen.push('browser'); return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' }; },
+  });
+  assert.equal(res.price, 214);
+  assert.equal(seen.filter((u) => u === 'browser').length, 1, 'Przeglądarka próbowana raz przed ScraperAPI');
+  assert.ok(seen.at(-1).includes('scraperapi.com'));
+  assert.ok(seen.findIndex((u) => u === 'browser') < seen.findIndex((u) => u.includes('scraperapi.com')), 'Lokalne przed ScraperAPI');
+}
+
+// 20. Tryb cloud z kluczem: od razu ScraperAPI (bez metod lokalnych)
+{
+  const seen = [];
+  const res = await scrapePrice('https://www.zara.com/pl/pl/produkt-p2.html', '.price', '', 'zara.com', {
+    scraperApiKey: 'test-key',
+    mode: 'cloud',
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      seen.push(url);
+      return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">99,00 zł</span></body></html>' };
+    },
+  });
+  assert.equal(res.price, 99);
+  assert.equal(seen.length, 1);
+  assert.ok(seen[0].includes('scraperapi.com'));
+}
+
+// 21. scrapeMode: domyślnie lokalny poza CI, cloud w CI, wymuszenie przez SCRAPE_MODE
+{
+  const { scrapeMode } = await import('../src/browser-fetch.js');
+  assert.equal(scrapeMode({}), 'local');
+  assert.equal(scrapeMode({ CI: 'true' }), 'cloud');
+  assert.equal(scrapeMode({ CI: 'true', SCRAPE_MODE: 'local' }), 'local');
+  assert.equal(scrapeMode({ SCRAPE_MODE: 'cloud' }), 'cloud');
+  assert.equal(scrapeMode({ SCRAPE_MODE: 'bzdura' }), 'local');
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

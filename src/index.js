@@ -94,6 +94,8 @@ function evaluateDiscount(newPrice, discount) {
 }
 
 async function main() {
+  if (process.argv.includes('--local')) process.env.SCRAPE_MODE = 'local';
+  if (process.argv.includes('--cloud')) process.env.SCRAPE_MODE = 'cloud';
   const isDryRun = process.argv.includes('--dry-run');
 
   console.log('=== Price Tracker — Start ===');

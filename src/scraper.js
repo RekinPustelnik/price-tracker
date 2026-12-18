@@ -4,7 +4,7 @@
 
 import * as cheerio from 'cheerio';
 import { getImpitFetch } from './impit-fetch.js';
-import { createBrowserFetch, browserFallbackEnabled } from './browser-fetch.js';
+import { createBrowserFetch, browserFallbackEnabled, scrapeMode } from './browser-fetch.js';
 
 // Rotacja User-Agentów żeby zmniejszyć ryzyko blokady
 const USER_AGENTS = [
@@ -94,6 +94,43 @@ function buildHeaders(url) {
   };
 }
 
+const LOCAL_HEADERS = (url) => ({
+  'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
+  'Referer': new URL(url).origin + '/',
+});
+
+/**
+ * Metody "lokalne" (bez płatnego ScraperAPI): 1) emulacja przeglądarki (Impit), a gdy to zablokowane
+ * (np. Akamai wymaga wykonania JS) 2) prawdziwa przeglądarka headless z udawaną aktywnością.
+ * Domena, na której obie zawiodą, trafia do options.blockedDomains i kolejne produkty w tym przebiegu ją pomijają.
+ * Zwraca wynik w formacie fetchAndParse (+ skipped: true, gdy domena była już zablokowana wcześniej).
+ */
+async function tryLocalMethods(url, selector, discountSelector, domain, options, fetchOptions) {
+  if (options.blockedDomains?.has(domain)) {
+    console.log(`  ⚠ Domena ${domain} była już zablokowana w tym przebiegu — pomijam metody lokalne`);
+    return { price: null, allBlocked: true, lastError: `Domena ${domain} zablokowana (wcześniejszy produkt w tym przebiegu)`, skipped: true };
+  }
+
+  console.log(`  → Metody lokalne: emulacja przeglądarki (Impit)...`);
+  let result = await fetchAndParse(
+    url, selector, discountSelector, LOCAL_HEADERS(url),
+    3, domain, url, TIMEOUT_MS,
+    { ...fetchOptions, fetchImpl: options.fetchImpl ?? getImpitFetch() },
+  );
+
+  const browserFetchImpl = options.browserFetchImpl ?? (!options.fetchImpl && browserFallbackEnabled() ? getRealBrowserFetch() : null);
+  if (result.price === null && result.allBlocked && browserFetchImpl) {
+    console.log(`  → Impit zablokowany — próba przez prawdziwą przeglądarkę (headless)...`);
+    result = await fetchAndParse(
+      url, selector, discountSelector, {}, 1, domain, url, TIMEOUT_RENDER_MS,
+      { ...fetchOptions, fetchImpl: browserFetchImpl },
+    );
+  }
+
+  if (result.price === null && result.allBlocked) options.blockedDomains?.add(domain);
+  return result;
+}
+
 /**
  * Wykrywa strony blokad antybotowych (Akamai, Cloudflare, PerimeterX)
  * na podstawie kodu statusu HTTP lub znaczników w treści HTML (również przy HTTP 200).
@@ -141,64 +178,43 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
     retryDelayMs: options.retryDelayMs,
   };
 
-  // ── Domeny SPA (np. Zara, Next): pomijamy bezpośredni fetch, od razu ScraperAPI z render=true ──
+  // ── Domeny SPA / z ochroną antybotową (np. Zara, Next) ──
+  // Tryb lokalny (domyślnie poza CI): najpierw darmowe metody lokalne, ScraperAPI dopiero na końcu.
+  // Tryb cloud (GitHub Actions): od razu ScraperAPI z render=true.
   if (needsRender) {
     const scraperApiKey = options.scraperApiKey ?? process.env.SCRAPER_API_KEY;
-    if (!scraperApiKey) {
-      // Bez klucza ScraperAPI (np. lokalny run z domowego IP): bezpośrednie pobranie z emulacją przeglądarki.
-      console.log(`  → Domena ${domain} bez klucza ScraperAPI — próba bezpośrednia (emulacja przeglądarki)...`);
-      if (options.blockedDomains?.has(domain)) {
-        console.log(`  ⚠ Domena ${domain} była już zablokowana w tym przebiegu — pomijam próby`);
-        return {
-          price: null,
-          discount: null,
-          ogImage: null,
-          blocked: true,
-          error: `Domena ${domain} zablokowana przez zabezpieczenia antybotowe (wcześniejszy produkt w tym przebiegu)`,
-        };
-      }
-      const origin = new URL(url).origin;
-      let directResult = await fetchAndParse(
-        url, selector, discountSelector,
-        { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': origin + '/' },
-        3, domain, url, TIMEOUT_MS,
-        { ...fetchOptions, fetchImpl: options.fetchImpl ?? getImpitFetch() },
-      );
+    const mode = options.mode ?? scrapeMode();
 
-      // Emulacja TLS nie wystarcza (Akamai wymaga JS) → prawdziwa przeglądarka headless (Chrome/Edge), tylko lokalnie.
-      const browserFetchImpl = options.browserFetchImpl ?? (!options.fetchImpl && browserFallbackEnabled() ? getRealBrowserFetch() : null);
-      if (directResult.price === null && directResult.allBlocked && browserFetchImpl) {
-        console.log(`  → Emulacja przeglądarki zablokowana — próba przez prawdziwą przeglądarkę (headless)...`);
-        directResult = await fetchAndParse(
-          url, selector, discountSelector, {}, 1, domain, url, TIMEOUT_RENDER_MS,
-          { ...fetchOptions, fetchImpl: browserFetchImpl },
-        );
-      }
-      if (directResult.price !== null) {
+    if (!scraperApiKey || mode === 'local') {
+      const local = await tryLocalMethods(url, selector, discountSelector, domain, options, fetchOptions);
+      if (local.price !== null) {
         return {
-          price: directResult.price,
-          discount: directResult.discount,
-          sellerName: directResult.sellerName,
-          ogImage: directResult.ogImage,
+          price: local.price,
+          discount: local.discount,
+          sellerName: local.sellerName,
+          ogImage: local.ogImage,
           blocked: false,
           error: null,
         };
       }
-      if (directResult.allBlocked) {
-        options.blockedDomains?.add(domain);
-        console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki i przeglądarki headless (ustaw SCRAPER_API_KEY)`);
-        return {
-          price: null,
-          discount: null,
-          ogImage: null,
-          blocked: true,
-          error: `Domena ${domain} zablokowana przez zabezpieczenia antybotowe mimo emulacji przeglądarki (brak klucza SCRAPER_API_KEY)`,
-        };
+      if (!scraperApiKey) {
+        if (local.allBlocked) {
+          console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki i przeglądarki headless (ustaw SCRAPER_API_KEY)`);
+          return {
+            price: null,
+            discount: null,
+            ogImage: null,
+            blocked: true,
+            error: `Domena ${domain} zablokowana przez zabezpieczenia antybotowe mimo emulacji przeglądarki (brak klucza SCRAPER_API_KEY)`,
+          };
+        }
+        return { price: null, discount: null, ogImage: null, blocked: false, error: local.lastError };
       }
-      return { price: null, discount: null, ogImage: null, blocked: false, error: directResult.lastError };
+      console.log(`  → Metody lokalne nie dały ceny — ScraperAPI z render=true...`);
+      lastError = local.lastError;
     }
 
-    console.log(`  → Domena SPA — ScraperAPI z render=true...`);
+    if (mode !== 'local') console.log(`  → Domena SPA — ScraperAPI z render=true...`);
     const proxyUrlPl = `https://api.scraperapi.com?api_key=${scraperApiKey}&url=${encodeURIComponent(url)}&render=true&country_code=pl`;
     const renderResult = await fetchAndParse(proxyUrlPl, selector, discountSelector, {}, 1, domain, url, TIMEOUT_RENDER_MS, fetchOptions);
     if (renderResult.price !== null) {
@@ -261,28 +277,22 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
   lastError = directResult.lastError;
   let stillBlocked = directResult.allBlocked;
 
-  // Faza 1b: zwykły fetch zablokowany (np. 403 po odcisku TLS) → ta sama strona z emulacją przeglądarki (Impit).
-  // Działa też w GitHub Actions i nic nie kosztuje, więc idzie przed płatnym ScraperAPI.
+  // Faza 1b: zwykły fetch zablokowany (np. 403 po odcisku TLS) → metody lokalne (Impit, lokalnie także przeglądarka
+  // headless). Nic nie kosztują, więc idą przed płatnym ScraperAPI.
   if (directResult.allBlocked) {
-    console.log(`  → Zwykły fetch zablokowany — próba z emulacją przeglądarki (Impit)...`);
-    const impitResult = await fetchAndParse(
-      url, selector, discountSelector,
-      { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': new URL(url).origin + '/' },
-      3, domain, url, TIMEOUT_MS,
-      { ...fetchOptions, fetchImpl: options.fetchImpl ?? getImpitFetch() },
-    );
-    if (impitResult.price !== null) {
+    const local = await tryLocalMethods(url, selector, discountSelector, domain, options, fetchOptions);
+    if (local.price !== null) {
       return {
-        price: impitResult.price,
-        discount: impitResult.discount,
-        sellerName: impitResult.sellerName,
-        ogImage: impitResult.ogImage,
+        price: local.price,
+        discount: local.discount,
+        sellerName: local.sellerName,
+        ogImage: local.ogImage,
         blocked: false,
         error: null,
       };
     }
-    lastError = impitResult.lastError || lastError;
-    stillBlocked = impitResult.allBlocked;
+    lastError = local.lastError || lastError;
+    stillBlocked = local.allBlocked;
   }
 
   const scraperApiKey = options.scraperApiKey ?? process.env.SCRAPER_API_KEY;
