@@ -147,6 +147,16 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
     if (!scraperApiKey) {
       // Bez klucza ScraperAPI (np. lokalny run z domowego IP): bezpośrednie pobranie z emulacją przeglądarki.
       console.log(`  → Domena ${domain} bez klucza ScraperAPI — próba bezpośrednia (emulacja przeglądarki)...`);
+      if (options.blockedDomains?.has(domain)) {
+        console.log(`  ⚠ Domena ${domain} była już zablokowana w tym przebiegu — pomijam próby`);
+        return {
+          price: null,
+          discount: null,
+          ogImage: null,
+          blocked: true,
+          error: `Domena ${domain} zablokowana przez zabezpieczenia antybotowe (wcześniejszy produkt w tym przebiegu)`,
+        };
+      }
       const origin = new URL(url).origin;
       let directResult = await fetchAndParse(
         url, selector, discountSelector,
@@ -175,6 +185,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
         };
       }
       if (directResult.allBlocked) {
+        options.blockedDomains?.add(domain);
         console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki i przeglądarki headless (ustaw SCRAPER_API_KEY)`);
         return {
           price: null,

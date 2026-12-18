@@ -120,6 +120,9 @@ async function main() {
     return;
   }
 
+  // Domeny, które w tym przebiegu zablokowały wszystkie metody: kolejne produkty z nich pomijamy od razu
+  // (zamiast tracić ~40 s na próbę przeglądarką przy każdym).
+  const blockedDomains = new Set();
   const stats = {
     total: products.length,
     checked: 0,
@@ -159,7 +162,7 @@ async function main() {
         continue;
     }
 
-    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname);
+    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains });
 
     if (result.blocked) {
       console.error(`  ✗ Strona zablokowana (Anti-bot) — pomijam`);

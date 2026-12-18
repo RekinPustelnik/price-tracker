@@ -299,4 +299,28 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(browserFallbackEnabled({ BROWSER_FALLBACK: '0' }), false);
 }
 
+// 14. Domena zablokowana raz w przebiegu: kolejne produkty są pomijane bez ponownych prób
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const blockedDomains = new Set();
+    let calls = 0;
+    const denied = async () => { calls++; return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' }; };
+    const opts = { retryDelayMs: 0, fetchImpl: denied, browserFetchImpl: denied, blockedDomains };
+    const first = await scrapePrice('https://www.next.pl/pl/style/aaa/1', '.price', '', 'next.pl', opts);
+    const callsAfterFirst = calls;
+    const second = await scrapePrice('https://www.next.pl/pl/style/bbb/2', '.price', '', 'next.pl', opts);
+    assert.equal(first.blocked, true);
+    assert.ok(blockedDomains.has('next.pl'));
+    assert.equal(second.blocked, true);
+    assert.equal(calls, callsAfterFirst, 'Drugi produkt tej samej domeny nie wykonuje żadnych zapytań');
+    // inna domena nie jest dotknięta
+    const other = await scrapePrice('https://www.zara.com/pl/x', '.price', '', 'zara.com', opts);
+    assert.ok(calls > callsAfterFirst && other.blocked === true);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');
