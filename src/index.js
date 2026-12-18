@@ -1,4 +1,4 @@
-import { scrapePrice, isZalandoDomain } from './scraper.js';
+import { scrapePrice, isZalandoDomain, closeBrowsers } from './scraper.js';
 import { getProducts, getDomainConfig, updatePrice, incrementErrorCount } from './sheets.js';
 import { sendPriceAlert, sendErrorAlert } from './discord.js';
 
@@ -336,7 +336,9 @@ async function main() {
   console.log('\n=== Price Tracker — Koniec ===');
 }
 
-main().catch((err) => {
-  console.error('Krytyczny błąd:', err);
-  process.exit(1);
-});
+main()
+  .catch((err) => {
+    console.error('Krytyczny błąd:', err);
+    process.exitCode = 1;
+  })
+  .finally(() => closeBrowsers());

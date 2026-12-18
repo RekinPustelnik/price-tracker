@@ -4,6 +4,7 @@
 
 import * as cheerio from 'cheerio';
 import { getBrowserFetch } from './impit-fetch.js';
+import { createBrowserFetch, browserFallbackEnabled } from './browser-fetch.js';
 
 // Rotacja User-Agentów żeby zmniejszyć ryzyko blokady
 const USER_AGENTS = [
@@ -33,6 +34,18 @@ const ZALANDO_DOMAINS = [
   'zalando.nl', 'zalando.be', 'zalando.at', 'zalando.ch', 'zalando.co.uk',
   'zalando.se', 'zalando.dk', 'zalando.fi', 'zalando.no', 'zalando.ie',
 ];
+
+let realBrowserFetch = null;
+/** Prawdziwa przeglądarka headless (Chrome/Edge) — jedna na cały przebieg. */
+export function getRealBrowserFetch() {
+  realBrowserFetch ??= createBrowserFetch({ looksBlocked: (html) => detectBotBlock(200, html) });
+  return realBrowserFetch;
+}
+
+/** Zamyka przeglądarkę, jeśli była uruchomiona. Wywołaj na końcu przebiegu. */
+export async function closeBrowsers() {
+  await realBrowserFetch?.close();
+}
 
 /**
  * Sprawdza, czy dana domena wymaga renderowania JavaScript.
@@ -135,12 +148,22 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
       // Bez klucza ScraperAPI (np. lokalny run z domowego IP): bezpośrednie pobranie z emulacją przeglądarki.
       console.log(`  → Domena ${domain} bez klucza ScraperAPI — próba bezpośrednia (emulacja przeglądarki)...`);
       const origin = new URL(url).origin;
-      const directResult = await fetchAndParse(
+      let directResult = await fetchAndParse(
         url, selector, discountSelector,
         { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': origin + '/' },
         3, domain, url, TIMEOUT_MS,
         { ...fetchOptions, fetchImpl: options.fetchImpl ?? getBrowserFetch() },
       );
+
+      // Emulacja TLS nie wystarcza (Akamai wymaga JS) → prawdziwa przeglądarka headless (Chrome/Edge), tylko lokalnie.
+      const browserFetchImpl = options.browserFetchImpl ?? (!options.fetchImpl && browserFallbackEnabled() ? getRealBrowserFetch() : null);
+      if (directResult.price === null && directResult.allBlocked && browserFetchImpl) {
+        console.log(`  → Emulacja przeglądarki zablokowana — próba przez prawdziwą przeglądarkę (headless)...`);
+        directResult = await fetchAndParse(
+          url, selector, discountSelector, {}, 1, domain, url, TIMEOUT_RENDER_MS,
+          { ...fetchOptions, fetchImpl: browserFetchImpl },
+        );
+      }
       if (directResult.price !== null) {
         return {
           price: directResult.price,
@@ -152,7 +175,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
         };
       }
       if (directResult.allBlocked) {
-        console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki (ustaw SCRAPER_API_KEY lub uruchom z domowego IP)`);
+        console.log(`  ⚠ Domena ${domain} zablokowana mimo emulacji przeglądarki i przeglądarki headless (ustaw SCRAPER_API_KEY)`);
         return {
           price: null,
           discount: null,

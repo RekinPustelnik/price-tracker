@@ -183,4 +183,112 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(typeof createImpitFetch(), 'function');
 }
 
+// 11. next.pl bez klucza: Impit zablokowany -> fallback na prawdziwą przeglądarkę zwraca cenę
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    let impitCalls = 0;
+    let browserCalls = 0;
+    const res = await scrapePrice(
+      'https://www.next.pl/pl/style/sv090352/v45077',
+      '[data-testid="product-now-price"] > span:not([data-testid="product-now-price-now-text"])',
+      '',
+      'next.pl',
+      {
+        retryDelayMs: 0,
+        fetchImpl: async () => {
+          impitCalls++;
+          return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' };
+        },
+        browserFetchImpl: async () => {
+          browserCalls++;
+          return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            text: async () => '<html><head><title>Portfel</title></head><body><div data-testid="product-now-price"><span data-testid="product-now-price-now-text">Teraz</span><span>214 zł</span></div></body></html>',
+          };
+        },
+      }
+    );
+    assert.equal(impitCalls, 3);
+    assert.equal(browserCalls, 1);
+    assert.equal(res.price, 214);
+    assert.equal(res.blocked, false);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 12. Przeglądarka też zablokowana -> blocked: true
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const denied = async () => ({ ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Access Denied' });
+    const res = await scrapePrice('https://www.next.pl/pl/style/sv090352/v45077', '.price', '', 'next.pl', {
+      retryDelayMs: 0,
+      fetchImpl: denied,
+      browserFetchImpl: denied,
+    });
+    assert.equal(res.blocked, true);
+    assert.equal(res.price, null);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 13. browser-fetch: uruchamia przeglądarkę raz, czeka na stronę, zamyka strony i przeglądarkę
+{
+  const { createBrowserFetch, browserFallbackEnabled } = await import('../src/browser-fetch.js');
+  const log = { launches: [], pagesOpened: 0, pagesClosed: 0, browserClosed: 0, contexts: [] };
+  const makePage = (html, status) => ({
+    evaluate: async () => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.0.0 Safari/537.36',
+    goto: async () => ({ status: () => status, statusText: () => (status === 200 ? 'OK' : 'Forbidden') }),
+    waitForLoadState: async () => {},
+    waitForFunction: async () => {},
+    content: async () => html,
+    close: async () => { log.pagesClosed++; },
+  });
+  const pageHtml = '<html><body>' + 'x'.repeat(6000) + '<span>214 zł</span></body></html>';
+  const launcher = {
+    launch: async (opts) => {
+      log.launches.push(opts.channel);
+      if (opts.channel === 'chrome') throw new Error('Chrome nie jest zainstalowany');
+      return {
+        newPage: async () => { log.pagesOpened++; return makePage('', 200); },
+        newContext: async (ctx) => {
+          log.contexts.push(ctx);
+          return { newPage: async () => { log.pagesOpened++; return makePage(pageHtml, 403); } };
+        },
+        close: async () => { log.browserClosed++; },
+      };
+    },
+  };
+
+  const fetchViaBrowser = createBrowserFetch({ launcher, channels: ['chrome', 'msedge'], looksBlocked: () => false });
+  const r1 = await fetchViaBrowser('https://www.next.pl/a');
+  const r2 = await fetchViaBrowser('https://www.next.pl/b');
+  assert.deepEqual(log.launches, ['chrome', 'msedge'], 'Chrome niedostępny -> Edge; przeglądarka uruchomiona tylko raz');
+  assert.ok(!log.contexts[0].userAgent.includes('HeadlessChrome'), 'User-Agent bez słowa HeadlessChrome');
+  assert.equal(log.contexts[0].locale, 'pl-PL');
+  assert.equal(r1.ok, true, 'Po JS-owym przejściu challenge (403, ale prawdziwa treść) traktujemy jako 200');
+  assert.match(await r2.text(), /214 zł/);
+  await fetchViaBrowser.close();
+  assert.equal(log.browserClosed, 1);
+  assert.equal(log.pagesClosed, log.pagesOpened, 'Wszystkie otwarte strony zostały zamknięte');
+
+  // prawdziwa blokada (krótka treść / wykryta przez looksBlocked) zostaje błędem
+  const blockedFetch = createBrowserFetch({ launcher, channels: ['msedge'], looksBlocked: () => true });
+  const rb = await blockedFetch('https://www.next.pl/c');
+  assert.equal(rb.ok, false);
+  await blockedFetch.close();
+
+  assert.equal(browserFallbackEnabled({}), true);
+  assert.equal(browserFallbackEnabled({ CI: 'true' }), false, 'W CI (GitHub Actions) bez przeglądarkowego fallbacku');
+  assert.equal(browserFallbackEnabled({ CI: 'true', BROWSER_FALLBACK: '1' }), true);
+  assert.equal(browserFallbackEnabled({ BROWSER_FALLBACK: '0' }), false);
+}
+
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

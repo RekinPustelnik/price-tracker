@@ -140,7 +140,11 @@ cp .env.example .env
 node --env-file=.env src/index.js
 ```
 
-**Domeny z ochroną antybotową (np. next.pl, zara.com):** bez klucza `SCRAPER_API_KEY` bot pobiera stronę bezpośrednio z emulacją przeglądarki (Impit: odcisk TLS/HTTP2 Chrome/Firefox, ciasteczka sesyjne). Z domowego IP zwykle to wystarcza. Jeśli nadal jest blokada, w logu pojawi się `zablokowana mimo emulacji przeglądarki`. Z kluczem `SCRAPER_API_KEY` działa dotychczasowa ścieżka przez ScraperAPI.
+**Domeny z ochroną antybotową (np. next.pl, zara.com):** bez klucza `SCRAPER_API_KEY` bot próbuje po kolei:
+1. pobrania z emulacją przeglądarki (Impit: odcisk TLS/HTTP2 Chrome/Firefox, ciasteczka sesyjne),
+2. jeśli to zablokowane (np. Akamai wymaga wykonania JavaScriptu): **prawdziwej przeglądarki bez okna**. Używa zainstalowanego Chrome, a gdy go nie ma, Edge'a (`playwright-core`, nic się nie pobiera). Działa tylko lokalnie. W GitHub Actions (`CI`) jest wyłączona, a `BROWSER_FALLBACK=0` wyłącza ją także lokalnie (`BROWSER_FALLBACK=1` wymusza). Kanał możesz wskazać zmienną `BROWSER_CHANNEL` (`chrome` lub `msedge`).
+
+Jeśli i to zawiedzie, w logu pojawi się `zablokowana mimo emulacji przeglądarki i przeglądarki headless`. Z kluczem `SCRAPER_API_KEY` działa dotychczasowa ścieżka przez ScraperAPI.
 
 ---
 

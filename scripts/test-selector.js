@@ -10,8 +10,9 @@
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import * as cheerio from 'cheerio';
-import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock } from '../src/scraper.js';
+import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock, getRealBrowserFetch, closeBrowsers } from '../src/scraper.js';
 import { getBrowserFetch } from '../src/impit-fetch.js';
+import { browserFallbackEnabled } from '../src/browser-fetch.js';
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -119,18 +120,32 @@ async function main() {
     }
   }
 
+  // Nadal zablokowane? Ostatnia deska ratunku: prawdziwa przeglądarka headless (Chrome/Edge), tak jak w bocie.
+  const stillBlocked = isBlockedStatus(attempt.res.status) || (attempt.res.ok && detectBotBlock(attempt.res.status, attempt.body));
+  if (blocked && stillBlocked && browserFallbackEnabled()) {
+    console.log('↻ Emulacja przeglądarki zablokowana — ponawiam przez prawdziwą przeglądarkę (headless Chrome/Edge)...');
+    try {
+      const retry = await download(getRealBrowserFetch(), {});
+      attempt = retry;
+      usedBrowser = true;
+      console.log(`✓ Przeglądarka: HTTP ${retry.res.status} ${retry.res.statusText} (${retry.ms} ms)`);
+    } catch (err) {
+      console.error(`✗ Przeglądarka: ${err.message}`);
+    }
+  }
+
   const { res: response, body: html } = attempt;
   if (!response.ok) {
     console.error(`✗ Serwer zwrócił błąd HTTP ${response.status}`);
     if (isBlockedStatus(response.status)) {
-      console.log('⚠️  Wygląda na to, że sklep aktywował ochronę antybotową (np. Cloudflare / Akamai)' + (usedBrowser ? ' — także dla emulacji przeglądarki.' : '.'));
+      console.log('⚠️  Wygląda na to, że sklep aktywował ochronę antybotową (np. Cloudflare / Akamai)' + (usedBrowser ? ' — także dla emulacji przeglądarki i przeglądarki headless.' : '.'));
       console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env lub z prawdziwej przeglądarki (Playwright).');
     }
     process.exitCode = 1;
     return;
   }
 
-  if (usedBrowser) console.log('✓ Strona pobrana przez emulację przeglądarki (Impit) — tak samo pobierze ją bot.');
+  if (usedBrowser) console.log('✓ Strona pobrana w trybie antybotowym (Impit lub przeglądarka headless) — tak samo pobierze ją bot.');
   if (detectBotBlock(response.status, html)) {
     console.log('\n⚠️  Wykryto stronę blokady/challenge antybotowego (Akamai / Cloudflare / Next error page) mimo HTTP 200.');
     console.log('    Wskazówka: Skorzystaj z SCRAPER_API_KEY w pliku .env lub z prawdziwej przeglądarki (Playwright).');
@@ -240,7 +255,9 @@ async function main() {
   console.log('================================================================\n');
 }
 
-main().catch((err) => {
-  console.error('\nNieoczekiwany błąd:', err);
-  process.exitCode = 1;
-});
+main()
+  .catch((err) => {
+    console.error('\nNieoczekiwany błąd:', err);
+    process.exitCode = 1;
+  })
+  .finally(() => closeBrowsers());
