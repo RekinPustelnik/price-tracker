@@ -123,7 +123,7 @@ export function createImpitFetch({ browsers = BROWSER_PROFILES } = {}) {
 
 let shared = null;
 /** Współdzielony klient na cały przebieg (jedna sesja/cookie jar per domena). */
-export function getBrowserFetch() {
+export function getImpitFetch() {
   shared ??= createImpitFetch();
   return shared;
 }

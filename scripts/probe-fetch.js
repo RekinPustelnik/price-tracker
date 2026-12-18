@@ -1,0 +1,47 @@
+// =============================================================================
+// probe-fetch.js — diagnostyka: czy strona przechodzi zwykłym fetch i przez Impit (Chrome/Firefox)
+// z miejsca, w którym działa skrypt (np. runner GitHub Actions). Niczego nie zapisuje do arkusza.
+//
+// Użycie: node scripts/probe-fetch.js <plik-raportu> <url> [<url> ...]
+// =============================================================================
+
+import { writeFile, mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { createImpitFetch } from '../src/impit-fetch.js';
+import { detectBotBlock } from '../src/scraper.js';
+
+const [, , reportPath, ...urls] = process.argv;
+if (!reportPath || urls.length === 0) {
+  console.error('Użycie: node scripts/probe-fetch.js <plik-raportu> <url> [<url> ...]');
+  process.exit(1);
+}
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const lines = [`Probe fetch ${new Date().toISOString()} (Node ${process.version})`, ''];
+
+const strategies = [
+  ['zwykly fetch', async (url) => globalThis.fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'pl-PL,pl;q=0.9' }, signal: AbortSignal.timeout(30_000), redirect: 'follow' })],
+  ['impit chrome', createImpitFetch({ browsers: ['chrome'] })],
+  ['impit firefox', createImpitFetch({ browsers: ['firefox'] })],
+];
+
+for (const url of urls) {
+  lines.push(`URL: ${url}`);
+  for (const [name, fetchFn] of strategies) {
+    try {
+      const started = Date.now();
+      const res = await fetchFn(url, { headers: { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', Referer: new URL(url).origin + '/' } });
+      const body = res.ok ? await res.text() : '';
+      const blocked = detectBotBlock(res.status, body);
+      const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      lines.push(`  ${name.padEnd(14)} HTTP ${res.status}  ${Date.now() - started} ms  html=${body.length}  zablokowane=${blocked}  tytul="${title}"`);
+    } catch (err) {
+      lines.push(`  ${name.padEnd(14)} BŁĄD ${String(err.message).slice(0, 120)}`);
+    }
+  }
+  lines.push('');
+}
+
+await mkdir(path.dirname(path.resolve(reportPath)), { recursive: true });
+await writeFile(reportPath, lines.join('\n'), 'utf8');
+console.log(lines.join('\n'));

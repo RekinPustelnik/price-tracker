@@ -323,4 +323,72 @@ assert.equal(detectBotBlock(404), false);
   }
 }
 
+// 15. Standardowa domena: zwykły fetch dostaje 403, emulacja przeglądarki (Impit) przechodzi -> cena bez ScraperAPI
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const seen = [];
+    const res = await scrapePrice('https://gildia.pl/tomb-raider-archiwa-tom-1-wyd-2025.html', '.price', '', 'gildia.pl', {
+      retryDelayMs: 0,
+      fetchImpl: async (url, init) => {
+        const plain = 'User-Agent' in (init.headers ?? {});
+        seen.push(plain ? 'plain' : 'impit');
+        if (plain) return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Forbidden' };
+        return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><head><title>Tomb Raider</title></head><body><span class="price">187,49 zł</span></body></html>' };
+      },
+    });
+    assert.deepEqual(seen, ['plain', 'plain', 'impit'], 'Dwie próby zwykłe, potem pierwsza próba Impit zwraca cenę');
+    assert.equal(res.price, 187.49);
+    assert.equal(res.blocked, false);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 16. Standardowa domena: Impit przechodzi blokadę, ale selektor nie pasuje -> zwykły błąd, nie "blocked"
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const res = await scrapePrice('https://gildia.pl/x.html', '.nie-ma-takiego', '', 'gildia.pl', {
+      retryDelayMs: 0,
+      fetchImpl: async (url, init) => ('User-Agent' in (init.headers ?? {})
+        ? { ok: false, status: 403, statusText: 'Forbidden', text: async () => '' }
+        : { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body>brak ceny</body></html>' }),
+    });
+    assert.equal(res.blocked, false);
+    assert.equal(res.price, null);
+    assert.ok(res.error);
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
+// 17. Standardowa domena: wszystko zablokowane -> blocked: true; strona dostępna zwykłym fetch nie woła Impita
+{
+  const saved = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  try {
+    const denied = await scrapePrice('https://gildia.pl/y.html', '.price', '', 'gildia.pl', {
+      retryDelayMs: 0,
+      fetchImpl: async () => ({ ok: false, status: 403, statusText: 'Forbidden', text: async () => '' }),
+    });
+    assert.equal(denied.blocked, true);
+
+    let calls = 0;
+    const fine = await scrapePrice('https://sklep.pl/z.html', '.price', '', 'sklep.pl', {
+      retryDelayMs: 0,
+      fetchImpl: async (url, init) => {
+        calls++;
+        return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">10,00 zł</span></body></html>' };
+      },
+    });
+    assert.equal(fine.price, 10);
+    assert.equal(calls, 1, 'Bez blokady wystarcza jedno zwykłe zapytanie');
+  } finally {
+    if (saved !== undefined) process.env.SCRAPER_API_KEY = saved;
+  }
+}
+
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

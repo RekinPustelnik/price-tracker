@@ -1,0 +1,60 @@
+name: 🔎 Diagnostyka pobierania (Impit)
+
+# Ręczna diagnostyka: sprawdza z runnera GitHub Actions, czy podane strony przechodzą zwykłym fetch
+# i przez Impit. Raport trafia na gałąź `probe-report`. Nie rusza arkusza ani Discorda.
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: 'Adresy produktów oddzielone spacją'
+        required: true
+        default: 'https://www.guess.com/pl-pl/guess-jeans/kobiety/odziez/swetry/bluza-z-kapturem-i-nadrukiem-zapinana-na-zamek-na-calej-dlugosci-szary/W6BQ17K6631-H91N.html https://gildia.pl/tomb-raider-archiwa-tom-1-wyd-2025.html https://www.next.pl/pl/style/sv090352/v45077'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: price-tracker-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repozytorium
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Instaluj zależności
+        run: npm ci
+
+      - name: Diagnostyka pobierania
+        env:
+          PROBE_URLS: ${{ inputs.urls }}
+        run: node scripts/probe-fetch.js "$RUNNER_TEMP/fetch-report.txt" $PROBE_URLS
+
+      - name: Zapisz raport na gałęzi probe-report
+        if: ${{ always() }}
+        run: |
+          if [ ! -f "$RUNNER_TEMP/fetch-report.txt" ]; then
+            echo "Brak raportu."
+            exit 0
+          fi
+          git config user.name "price-tracker[bot]"
+          git config user.email "price-tracker@users.noreply.github.com"
+          git checkout --orphan probe-report
+          git reset -q
+          cp "$RUNNER_TEMP/fetch-report.txt" probe-report.txt
+          git add probe-report.txt
+          git commit -q -m "probe: raport pobierania"
+          git push --force origin probe-report

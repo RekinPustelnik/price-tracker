@@ -11,7 +11,7 @@ import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import * as cheerio from 'cheerio';
 import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock, getRealBrowserFetch, closeBrowsers } from '../src/scraper.js';
-import { getBrowserFetch } from '../src/impit-fetch.js';
+import { getImpitFetch } from '../src/impit-fetch.js';
 import { browserFallbackEnabled } from '../src/browser-fetch.js';
 
 const USER_AGENTS = [
@@ -108,7 +108,7 @@ async function main() {
   if (blocked) {
     console.log('↻ Zwykły fetch zablokowany — ponawiam z emulacją przeglądarki (Impit)...');
     try {
-      const retry = await download(getBrowserFetch(), {
+      const retry = await download(getImpitFetch(), {
         'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
         'Referer': parsedUrl.origin + '/',
       });

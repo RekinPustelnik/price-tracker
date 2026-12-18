@@ -3,7 +3,7 @@
 // =============================================================================
 
 import * as cheerio from 'cheerio';
-import { getBrowserFetch } from './impit-fetch.js';
+import { getImpitFetch } from './impit-fetch.js';
 import { createBrowserFetch, browserFallbackEnabled } from './browser-fetch.js';
 
 // Rotacja User-Agentów żeby zmniejszyć ryzyko blokady
@@ -162,7 +162,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
         url, selector, discountSelector,
         { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': origin + '/' },
         3, domain, url, TIMEOUT_MS,
-        { ...fetchOptions, fetchImpl: options.fetchImpl ?? getBrowserFetch() },
+        { ...fetchOptions, fetchImpl: options.fetchImpl ?? getImpitFetch() },
       );
 
       // Emulacja TLS nie wystarcza (Akamai wymaga JS) → prawdziwa przeglądarka headless (Chrome/Edge), tylko lokalnie.
@@ -259,6 +259,31 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
     };
   }
   lastError = directResult.lastError;
+  let stillBlocked = directResult.allBlocked;
+
+  // Faza 1b: zwykły fetch zablokowany (np. 403 po odcisku TLS) → ta sama strona z emulacją przeglądarki (Impit).
+  // Działa też w GitHub Actions i nic nie kosztuje, więc idzie przed płatnym ScraperAPI.
+  if (directResult.allBlocked) {
+    console.log(`  → Zwykły fetch zablokowany — próba z emulacją przeglądarki (Impit)...`);
+    const impitResult = await fetchAndParse(
+      url, selector, discountSelector,
+      { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', 'Referer': new URL(url).origin + '/' },
+      3, domain, url, TIMEOUT_MS,
+      { ...fetchOptions, fetchImpl: options.fetchImpl ?? getImpitFetch() },
+    );
+    if (impitResult.price !== null) {
+      return {
+        price: impitResult.price,
+        discount: impitResult.discount,
+        sellerName: impitResult.sellerName,
+        ogImage: impitResult.ogImage,
+        blocked: false,
+        error: null,
+      };
+    }
+    lastError = impitResult.lastError || lastError;
+    stillBlocked = impitResult.allBlocked;
+  }
 
   const scraperApiKey = options.scraperApiKey ?? process.env.SCRAPER_API_KEY;
   if (scraperApiKey) {
@@ -279,7 +304,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
     console.log(`  ⚠ ScraperAPI nie pomogło (możliwe wyczerpanie limitu)`);
   }
 
-  if (directResult.allBlocked) {
+  if (stillBlocked) {
     return {
       price: null,
       discount: null,
