@@ -4,15 +4,24 @@ import { sendPriceAlert, sendErrorAlert } from './discord.js';
 
 const ERROR_ALERT_THRESHOLD = 5;
 
-// Stały rabat użytkownika dla Zalando: 25% ważny do końca października 2027 r. (31.10.2027 23:59:59)
+// Stały (prywatny) rabat użytkownika dla Zalando. Wartość procentowa i data ważności
+// są zdefiniowane tylko tutaj — wszystkie komunikaty i logi biorą je z tego obiektu.
 const ZALANDO_CUSTOM_PROMO = {
   expiryDate: new Date('2026-11-11T23:59:59+01:00'),
   percent: 15,
   code: 'TWÓJ_KOD_Z_MAILA', // Możesz tu wpisać swój kod
 };
 
+/** Data ważności rabatu w formacie DD.MM.RRRR (strefa Europe/Warsaw), np. "11.11.2026". */
+const ZALANDO_PROMO_EXPIRY_LABEL = new Intl.DateTimeFormat('pl-PL', {
+  timeZone: 'Europe/Warsaw',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+}).format(ZALANDO_CUSTOM_PROMO.expiryDate);
+
 /**
- * Sprawdza, czy stały rabat 25% dla Zalando jest nadal aktywny.
+ * Sprawdza, czy stały rabat dla Zalando jest nadal aktywny (data ważności w ZALANDO_CUSTOM_PROMO).
  * Zwraca obiekt rabatu lub null, jeśli minęła data ważności (przedawniony).
  */
 function getZalandoStandingDiscount() {
@@ -27,7 +36,7 @@ function getZalandoStandingDiscount() {
     discountStr: `Twój kod ze skrzynki (-${ZALANDO_CUSTOM_PROMO.percent}%)`,
     expiresAt: Math.floor(ZALANDO_CUSTOM_PROMO.expiryDate.getTime() / 1000),
     minOrderAmount: null,
-    messageTemplate: `Prywatny kod rabatowy ${ZALANDO_CUSTOM_PROMO.percent}% (ważny do 31.10.2027)`,
+    messageTemplate: `Prywatny kod rabatowy ${ZALANDO_CUSTOM_PROMO.percent}% (ważny do ${ZALANDO_PROMO_EXPIRY_LABEL})`,
   };
 }
 
@@ -201,7 +210,7 @@ async function main() {
     const scrapedEval = result.discount ? evaluateDiscount(newPrice, result.discount) : null;
     let chosenDiscount = scrapedEval;
 
-    // Reguła dla Zalando: porównanie ze stałym rabatem (ważnym do 31.10.2027)
+    // Reguła dla Zalando: porównanie ze stałym rabatem (data ważności: ZALANDO_CUSTOM_PROMO.expiryDate)
     if (isZalandoDomain(hostname)) {
       const isZalandoSeller = !result.sellerName || result.sellerName.toLowerCase().includes('zalando');
       const standingDiscount = isZalandoSeller ? getZalandoStandingDiscount() : null;
@@ -215,7 +224,7 @@ async function main() {
         if (!scrapedEval) {
           // Brak innego rabatu na stronie — stosujemy rabat prywatny
           chosenDiscount = standingEval;
-          console.log(`  ✓ Zalando: aktywny stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% (do 31.10.2027) -> cena: ${standingEval.newDiscountedPrice} zł`);
+          console.log(`  ✓ Zalando: aktywny stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% (do ${ZALANDO_PROMO_EXPIRY_LABEL}) -> cena: ${standingEval.newDiscountedPrice} zł`);
         } else {
           // Porównujemy, który rabat daje niższą (lepszą) cenę końcową
           if (standingEval.newDiscountedPrice < scrapedEval.newDiscountedPrice) {
@@ -226,8 +235,8 @@ async function main() {
             console.log(`  ✓ Zalando: kupon ${scrapedEval.couponCode || 'ze strony'} (${scrapedEval.newDiscountedPrice} zł) jest KORZYSTNIEJSZY niż stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% (${standingEval.newDiscountedPrice} zł)`);
           }
         }
-      } else {
-        console.log(`  ℹ Zalando: stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% przedawnił się (wygasł 31.10.2027)`);
+      } else if (isZalandoSeller) {
+        console.log(`  ℹ Zalando: stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% przedawnił się (wygasł ${ZALANDO_PROMO_EXPIRY_LABEL})`);
       }
     }
 
