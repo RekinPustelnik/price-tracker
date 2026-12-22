@@ -170,6 +170,15 @@ export function detectBotBlock(status, html = '') {
   );
 }
 
+/**
+ * Wynik „pominięto”: produkt był dziś już sprawdzony, więc nie wydajemy kredytów ScraperAPI.
+ * Nie jest to błąd ani blokada (nie zwiększa licznika błędów).
+ */
+function scraperApiSkippedResult() {
+  console.log(`  ⏭ ScraperAPI pominięte — produkt był już dziś sprawdzony (limit: 1 użycie dziennie)`);
+  return { price: null, discount: null, ogImage: null, blocked: false, skipped: true, error: null };
+}
+
 export async function scrapePrice(url, selector, discountSelector = '', domain = '', options = {}) {
   let lastError = '';
   const needsRender = requiresJsRender(domain);
@@ -213,6 +222,8 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
       console.log(`  → Metody lokalne nie dały ceny — ScraperAPI z render=true...`);
       lastError = local.lastError;
     }
+
+    if (options.scraperApiAllowed === false) return scraperApiSkippedResult();
 
     if (mode !== 'local') console.log(`  → Domena SPA — ScraperAPI z render=true...`);
     const proxyUrlPl = `https://api.scraperapi.com?api_key=${scraperApiKey}&url=${encodeURIComponent(url)}&render=true&country_code=pl`;
@@ -296,6 +307,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
   }
 
   const scraperApiKey = options.scraperApiKey ?? process.env.SCRAPER_API_KEY;
+  if (scraperApiKey && options.scraperApiAllowed === false) return scraperApiSkippedResult();
   if (scraperApiKey) {
     console.log(`  → Próba przez ScraperAPI...`);
     const proxyUrl = `https://api.scraperapi.com?api_key=${scraperApiKey}&url=${encodeURIComponent(url)}`;

@@ -1,6 +1,7 @@
 import { scrapePrice, isZalandoDomain, closeBrowsers } from './scraper.js';
 import { getProducts, getDomainConfig, updatePrice, incrementErrorCount } from './sheets.js';
 import { sendPriceAlert, sendErrorAlert } from './discord.js';
+import { wasCheckedToday, dailyLimitEnabled } from './daily-limit.js';
 
 const ERROR_ALERT_THRESHOLD = 5;
 
@@ -141,7 +142,9 @@ async function main() {
     alerts: 0,
     blocked: 0,
     otherErrors: 0,
+    skippedScraperApi: 0,
   };
+  const scraperApiDailyLimit = dailyLimitEnabled();
 
   for (const product of products) {
     let hostname = '';
@@ -173,7 +176,15 @@ async function main() {
         continue;
     }
 
-    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains });
+    // ScraperAPI maks. raz dziennie na produkt: jeśli kolumna „Ostatnie sprawdzenie” wskazuje na dziś,
+    // krok ScraperAPI zostanie pominięty (darmowe metody działają normalnie).
+    const scraperApiAllowed = !(scraperApiDailyLimit && wasCheckedToday(product.ostatnieSprawdzenie));
+    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains, scraperApiAllowed });
+
+    if (result.skipped) {
+      stats.skippedScraperApi++;
+      continue;
+    }
 
     if (result.blocked) {
       console.error(`  ✗ Strona zablokowana (Anti-bot) — pomijam`);
@@ -345,6 +356,7 @@ async function main() {
   console.log(`Spadki cen: ${stats.priceDrops}`);
   console.log(`Alerty: ${stats.alerts}`);
   console.log(`Zablokowane (Anti-bot): ${stats.blocked}`);
+  if (stats.skippedScraperApi > 0) console.log(`Pominięte (ScraperAPI już dziś): ${stats.skippedScraperApi}`);
   console.log(`Inne błędy: ${stats.otherErrors}`);
 
   console.log('\n=== Price Tracker — Koniec ===');

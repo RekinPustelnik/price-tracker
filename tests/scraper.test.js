@@ -460,4 +460,55 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(scrapeMode({ SCRAPE_MODE: 'bzdura' }), 'local');
 }
 
+// 22. Limit dzienny: scraperApiAllowed=false pomija ScraperAPI (cloud, domena SPA) i nie woła sieci
+{
+  const seen = [];
+  const res = await scrapePrice('https://www.zara.com/pl/pl/produkt-p3.html', '.price', '', 'zara.com', {
+    scraperApiKey: 'test-key',
+    mode: 'cloud',
+    scraperApiAllowed: false,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      seen.push(url);
+      return { ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">99,00 zł</span></body></html>' };
+    },
+  });
+  assert.equal(seen.length, 0, 'ScraperAPI nie powinno być wołane');
+  assert.equal(res.skipped, true);
+  assert.equal(res.blocked, false);
+  assert.equal(res.error, null);
+  assert.equal(res.price, null);
+}
+
+// 23. Limit dzienny: zwykła domena zablokowana + klucz, ale produkt sprawdzony dziś -> pominięte, bez zapytania do ScraperAPI
+{
+  const seen = [];
+  const res = await scrapePrice('https://example-shop.pl/p/1', '.price', '', 'example-shop.pl', {
+    scraperApiKey: 'test-key',
+    mode: 'cloud',
+    scraperApiAllowed: false,
+    retryDelayMs: 0,
+    fetchImpl: async (url) => {
+      seen.push(url);
+      return { ok: false, status: 403, statusText: 'Forbidden', text: async () => 'Forbidden' };
+    },
+  });
+  assert.ok(seen.every((u) => !u.includes('scraperapi.com')), 'Żadne zapytanie nie idzie przez ScraperAPI');
+  assert.equal(res.skipped, true);
+  assert.equal(res.error, null);
+}
+
+// 24. Limit dzienny: darmowa ścieżka działa mimo zakazu ScraperAPI (cena pobrana bezpośrednio)
+{
+  const res = await scrapePrice('https://example-shop.pl/p/2', '.price', '', 'example-shop.pl', {
+    scraperApiKey: 'test-key',
+    mode: 'cloud',
+    scraperApiAllowed: false,
+    retryDelayMs: 0,
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => '<html><body><span class="price">49,00 zł</span></body></html>' }),
+  });
+  assert.equal(res.price, 49);
+  assert.ok(!res.skipped);
+}
+
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

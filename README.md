@@ -99,6 +99,7 @@ W swoim repozytorium na GitHubie przejdź do **Settings → Secrets and variable
 | `SPREADSHEET_ID` | Identyfikator arkusza z adresu URL (`/d/<ID>/edit`) |
 | `DISCORD_WEBHOOK_URL` | Adres URL webhooka Discord |
 | `SCRAPER_API_KEY` | *(Opcjonalnie)* Darmowy klucz z [ScraperAPI](https://www.scraperapi.com/) do omijania blokad |
+| `SCRAPER_API_ONCE_PER_DAY` | *(Opcjonalnie)* `0` wyłącza limit „ScraperAPI maks. raz dziennie na produkt” (domyślnie włączony) |
 
 Po dodaniu sekretów przejdź do zakładki **Actions** w GitHubie i uruchom wybrany workflow (Pełny lub Szybki) ręcznie, używając przycisku *Run workflow*.
 *(Automatyczne harmonogramy zostały wyłączone, aby oszczędzać limit minut w GitHub Actions - czytaj FAQ).*
@@ -149,6 +150,8 @@ node --env-file=.env src/index.js
 
 Tryb wymusisz zmienną `SCRAPE_MODE=local|cloud` albo flagą `--local` / `--cloud` (np. `node --env-file=.env src/index.js --local`). `BROWSER_FALLBACK=0` wyłącza tylko przeglądarkę headless, a `BROWSER_CHANNEL=chrome|msedge` wskazuje, której użyć. Domena, na której wszystkie metody zawiodły, jest pomijana do końca przebiegu, żeby kolejne produkty nie traciły czasu.
 
+**ScraperAPI maks. raz dziennie na produkt.** ScraperAPI zużywa płatne kredyty (strony z `render=true` 10 za żądanie), więc skrypt sprawdza w arkuszu kolumnę **„Ostatnie sprawdzenie”** (L). Jeśli produkt był już dziś sprawdzony (czas warszawski), a skrypt dochodzi do kroku ScraperAPI, krok jest pomijany (w logu: `⏭ ScraperAPI pominięte`, w podsumowaniu: „Pominięte (ScraperAPI już dziś)”). Darmowe metody (zwykły fetch, Impit, przeglądarka) nie podlegają limitowi. Pominięcie nie zwiększa licznika błędów. Kolumna L jest aktualizowana tylko po udanym sprawdzeniu, więc produkt, którego nie udało się pobrać, może dostać kolejną próbę ScraperAPI przy następnym przebiegu. Pusta lub nierozpoznana data oznacza „ScraperAPI dozwolone”. Limit wyłączysz zmienną `SCRAPER_API_ONCE_PER_DAY=0`.
+
 Testowanie z GitHuba: workflow `🔎 Diagnostyka pobierania (Impit)` sprawdza, czy podane strony przechodzą z runnera Actions (raport na gałęzi `probe-report`).
 
 ---
@@ -168,6 +171,7 @@ price-tracker/
 ├── src/
 │   ├── index.js              # Główny skrypt orkiestrujący
 │   ├── scraper.js            # Pobieranie stron, nagłówki, fallback ScraperAPI, parser
+│   ├── daily-limit.js        # Limit: ScraperAPI maks. raz dziennie na produkt
 │   ├── sheets.js             # Komunikacja z Google Sheets API v4
 │   └── discord.js            # Wysyłanie powiadomień na Discord
 ├── .env.example              # Szablon zmiennych środowiskowych

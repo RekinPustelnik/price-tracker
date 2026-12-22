@@ -104,6 +104,7 @@ export async function getProducts() {
       najnizszaZRabatem: parseSheetNumber(row[COLUMNS.NAJNIZSZA_Z_RABATEM]),
       najwiekszyRabat: (row[COLUMNS.NAJWIEKSZY_RABAT] || '').trim(),
       alertPonizej: parseSheetNumber(row[COLUMNS.ALERT_PONIZEJ]),
+      ostatnieSprawdzenie: (row[COLUMNS.OSTATNIE_SPRAWDZENIE] || '').toString().trim(),
       bledyZRzedu: parseInt(row[COLUMNS.BLEDY_Z_RZEDU], 10) || 0,
     }))
     .filter((p) => p.nazwa && p.url); // Wymagamy tylko nazwy i urla, selektor może być domyślny z Domen
