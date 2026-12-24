@@ -123,6 +123,8 @@ Po dodaniu sekretów przejdź do zakładki **Actions** w GitHubie i uruchom wybr
 > ```
 > Więcej informacji znajdziesz w [Przewodniku po Scrapingu](docs/SCRAPING_GUIDE.md).
 
+> 🧭 **Nie wiesz, jaki selektor wpisać?** Uruchom lokalnie tester bez selektora: `node scripts/test-selector.js "<URL produktu>"`. Pobierze stronę tak jak bot (Impit / przeglądarka) i wypisze kandydatów: cenę z JSON-LD, meta tagi oraz elementy z tekstem wyglądającym jak cena, każdy z gotowym selektorem i liczbą trafień na stronie. Wybrany selektor sprawdź komendą `node scripts/test-selector.js "<URL>" "<selektor>"` (w PowerShellu cudzysłowy wewnątrz selektora zamień na apostrofy, np. `"span[data-e2e='product-price']"`).
+
 ---
 
 ## 🛠️ Uruchomienie lokalne

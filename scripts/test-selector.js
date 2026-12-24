@@ -4,6 +4,7 @@
 // =============================================================================
 // Użycie:
 //   node scripts/test-selector.js <url> [selektor_ceny] [selektor_rabatu]
+//   node scripts/test-selector.js <url>        (bez selektora: podpowie kandydatów na selektor ceny)
 //   npm run test-selector
 // =============================================================================
 
@@ -13,6 +14,7 @@ import * as cheerio from 'cheerio';
 import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock, getRealBrowserFetch, closeBrowsers } from '../src/scraper.js';
 import { getImpitFetch } from '../src/impit-fetch.js';
 import { browserFallbackEnabled } from '../src/browser-fetch.js';
+import { findPriceCandidates, printPriceCandidates } from '../src/price-candidates.js';
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -175,6 +177,9 @@ async function main() {
   console.log(`🖼️  Miniaturka (og:image):  ${ogImage || '(brak tagu og:image)'}`);
   console.log(`🌐 Favicon domeny:         ${faviconUrl}`);
 
+  // Bez selektora: podpowiedz kandydatów (JSON-LD, meta, elementy wyglądające jak cena)
+  if (!selector) printPriceCandidates(findPriceCandidates($));
+
   // Test selektora ceny
   if (selector) {
     console.log('\n--- Test selektora ceny ---');
@@ -205,6 +210,7 @@ async function main() {
         console.log('   Znalezione potencjalne klasy z ceną:');
         matchesWithPln.slice(0, 5).forEach((cls) => console.log(`     .${cls.trim().split(/\s+/).join('.')}`));
       }
+      printPriceCandidates(findPriceCandidates($));
     } else {
       const firstText = matchedElements.first().text().trim();
       console.log(`Surowy tekst z pierwszego elementu: "${firstText}"`);
