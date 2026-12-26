@@ -419,30 +419,18 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
       }
       
       let discount = null;
-      if (discountSelector) {
-        // Answear ma kilka plakietek (np. "-21%" i "extra -5% w koszyku*") — sprawdzamy wszystkie dopasowane elementy
-        const matched = isAnswearDomain(domain) ? $(discountSelector).toArray() : $(discountSelector).first().toArray();
-        for (const el of matched) {
-          const cloneDesc = $(el).clone();
-          cloneDesc.find('script, style, noscript').remove();
-          const rawDiscount = cloneDesc.text().trim();
-          if (rawDiscount) {
-            discount = parseDiscountDomain(rawDiscount, domain);
-            if (discount) break;
-          }
-        }
-      }
-
-      // Answear: rabat "extra -X% w koszyku" bywa poza wskazanym selektorem; próg z przypisu ("przy zakupach za min. 399 zł")
       if (isAnswearDomain(domain)) {
-        const extra = extractAnswearExtra($);
-        if (extra) {
-          if (!discount) {
-            discount = extra;
-            console.log(`  ✓ Answear: extra -${extra.value}% w koszyku${extra.minOrderAmount ? ` (min. ${extra.minOrderAmount} zł)` : ''}`);
-          } else if (discount.isPercent && discount.value === extra.value && !discount.minOrderAmount && extra.minOrderAmount) {
-            discount = { ...discount, minOrderAmount: extra.minOrderAmount };
-          }
+        // Answear: rabat czytany w całości w kodzie (selektor rabatu z arkusza jest ignorowany) — patrz extractAnswearExtra
+        discount = extractAnswearExtra($);
+        if (discount) {
+          console.log(`  ✓ Answear: extra -${discount.value}% w koszyku${discount.minOrderAmount ? ` (min. ${discount.minOrderAmount} zł)` : ''}`);
+        }
+      } else if (discountSelector) {
+        const cloneDesc = $(discountSelector).first().clone();
+        cloneDesc.find('script, style, noscript').remove();
+        const rawDiscount = cloneDesc.text().trim();
+        if (rawDiscount) {
+          discount = parseDiscountDomain(rawDiscount, domain);
         }
       }
 
@@ -884,40 +872,43 @@ export function isAnswearDomain(domain) {
 }
 
 /**
- * Answear: dodatkowy rabat koszykowy z tekstu strony, np. "extra -5% w koszyku*" oraz przypis
- * "*extra -5% w koszyku przy zakupach za min. 399 zł." (próg zamówienia). Plakietka "-21%" to przecena
- * już zawarta w cenie i jest pomijana. Rabat klubowy ("ANSWEAR CLUB ... 10%") nie jest brany pod uwagę.
+ * Answear: dodatkowy rabat koszykowy produktu, np. plakietka "extra -5% w koszyku*" oraz przypis
+ * "*extra -5% w koszyku przy zakupach za min. 399 zł." (próg zamówienia).
+ *
+ * Plakietki szukamy wyłącznie w karcie aktywnego produktu (`[data-test="activeProductCard"]`), bo niżej na
+ * stronie są kafelki podobnych produktów z własnymi plakietkami ("extra -10% w koszyku*"). Plakietka "-21%"
+ * to przecena już zawarta w cenie i jest pomijana. Rabaty widoczne tylko po zalogowaniu (Answear Club,
+ * "W appce masz -10%") nie są częścią HTML-u pobieranego przez bota.
  *
  * @param {cheerio.CheerioAPI} $
  * @returns {object|null} { value, isPercent: true, couponCode: null, minOrderAmount, ... } albo null
  */
 export function extractAnswearExtra($) {
+  const root = $('[data-test="activeProductCard"]').first();
+  if (!root.length) return null;
+
+  let value = null;
+  root.find('[data-test="productLabel"]').each((_, el) => {
+    if (value !== null) return;
+    const m = $(el).text().replace(/\s+/g, ' ').match(/extra\s*-?\s*(\d+(?:[.,]\d+)?)\s*%/i);
+    if (m) value = parseFloat(m[1].replace(',', '.'));
+  });
+  if (!(value > 0)) return null;
+
+  // Próg zamówienia z przypisu (poza kartą produktu): "extra -5% w koszyku przy zakupach za min. 399 zł"
   const clone = $('body').clone();
   clone.find('script, style, noscript').remove();
   const text = clone.text().replace(/\s+/g, ' ');
-
   const re = /extra\s*-?\s*(\d+(?:[.,]\d+)?)\s*%/gi;
-  let first = null;
   let minOrderAmount = null;
   let m;
-  while ((m = re.exec(text)) !== null) {
-    const value = parseFloat(m[1].replace(',', '.'));
-    if (first === null) first = value;
-    if (value !== first) continue;
-    const tail = text.slice(m.index, m.index + 160);
-    const minMatch = tail.match(/min\.?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*zł/i);
-    if (minMatch && minOrderAmount === null) minOrderAmount = parsePrice(minMatch[1]);
+  while ((m = re.exec(text)) !== null && minOrderAmount === null) {
+    if (parseFloat(m[1].replace(',', '.')) !== value) continue;
+    const minMatch = text.slice(m.index, m.index + 160).match(/min\.?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*zł/i);
+    if (minMatch) minOrderAmount = parsePrice(minMatch[1]);
   }
-  if (first === null || !(first > 0)) return null;
 
-  return {
-    value: first,
-    isPercent: true,
-    couponCode: null,
-    minOrderAmount,
-    expiresAt: null,
-    rawCode: null,
-  };
+  return { value, isPercent: true, couponCode: null, minOrderAmount, expiresAt: null, rawCode: null };
 }
 
 export function isJdSportsDomain(domain) {

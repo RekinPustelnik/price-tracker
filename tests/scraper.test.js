@@ -571,7 +571,7 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(res.discount.value, 5, 'nie -21% (przecena) ani 10% (klub)');
   assert.equal(res.discount.minOrderAmount, 399);
 
-  // selektor trafia tylko w plakietkę "-21%" -> rabat z tekstu strony (fallback)
+  // selektor rabatu z arkusza jest ignorowany (rabat czytany w kodzie) — nawet błędny nie psuje wyniku
   const res2 = await scrapePrice('https://answear.com/p/guess-1566928', priceSel, '[data-test="productLabel"]:first-child', 'answear.com', {
     fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => page }),
     retryDelayMs: 0,
@@ -588,6 +588,18 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(res3.price, 175.99);
   assert.equal(res3.discount ?? null, null);
   assert.equal(extractAnswearExtra((await import('cheerio')).load('<p>Bez promocji</p>')), null);
+
+  // plakietki podobnych produktów ("extra -10%") nie mogą trafić do tego produktu
+  const similar = `<html><body><div data-test="activeProductCard"><span data-test="productLabel">-21%</span>
+    <div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div></div>
+    <section class="similar"><span data-test="productLabel">extra -10% w koszyku*</span></section>
+    <p>*extra -10% w koszyku przy zakupach za min. 399 zł.</p></body></html>`;
+  const res4 = await scrapePrice('https://answear.com/p/y', priceSel, discSel, 'answear.com', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => similar }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res4.price, 175.99);
+  assert.equal(res4.discount ?? null, null, 'extra z kafelka podobnego produktu nie jest rabatem tego produktu');
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');
