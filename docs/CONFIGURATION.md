@@ -10,7 +10,7 @@ Przed rozpoczęciem upewnij się, że posiadasz:
 - Konto **Google** (do utworzenia arkusza i konfiguracji Google Cloud).
 - Konto **Discord** z uprawnieniami do zarządzania wybranym kanałem (do stworzenia Webhooka).
 - Konto **GitHub** (do darmowego uruchamiania skryptu w chmurze przez GitHub Actions).
-- *(Opcjonalnie)* Konto **[ScraperAPI](https://www.scraperapi.com/)** (darmowe 5000 zapytań/miesiąc do omijania blokad 403).
+- *(Opcjonalnie)* Konto **[ScraperAPI](https://www.scraperapi.com/)** (darmowy plan: 1000 kredytów miesięcznie; strony z `render=true` kosztują 10 kredytów za żądanie).
 
 ---
 
@@ -112,7 +112,8 @@ Niektóre polskie i zagraniczne sklepy (np. Morele, Media Expert) stosują zaawa
 
 1. Zarejestruj się bezpłatnie na [ScraperAPI.com](https://www.scraperapi.com/).
 2. Na pulpicie nawigacyjnym (Dashboard) skopiuj swój **API Key**.
-3. Darmowy plan oferuje **5 000 kredytów miesięcznie**, co pozwala na comiesięczne sprawdzanie wielu produktów.
+3. Darmowy plan oferuje **1 000 kredytów miesięcznie** (strony renderowane, `render=true`, kosztują 10 kredytów za żądanie). ScraperAPI jest ostatnim krokiem po darmowych metodach (zwykły fetch, Impit, przeglądarka headless) i bot używa go **maksymalnie raz dziennie na produkt** (sprawdza kolumnę „Ostatnie sprawdzenie” w arkuszu). Limit wyłączysz zmienną `SCRAPER_API_ONCE_PER_DAY=0`.
+4. Lokalnie klucz wpisz do pliku `.env` (`SCRAPER_API_KEY=...`), a dla GitHub Actions dodaj go jako sekret repozytorium.
 
 ---
 
@@ -138,21 +139,16 @@ Aby skrypt działał automatycznie w chmurze bez konieczności uruchamiania Twoj
 
 ---
 
-## Krok 6: Dostosowanie Częstotliwości (Cron)
+## Krok 6: Uruchamianie cykliczne
 
-W projekcie działają teraz **dwa zautomatyzowane obiegi (workflows)**, co pozwala oszczędzać kredyty ScraperAPI przy jednoczesnym, częstym sprawdzaniu "łatwych" sklepów.
+W projekcie są dwa obiegi (workflows), oba uruchamiane **ręcznie lub z zewnętrznego wyzwalacza** (`workflow_dispatch`, bez wbudowanego `cron`, żeby nie zużywać darmowych minut GitHub Actions):
 
-1. **Obieg Pełny (`.github/workflows/price-check-full.yml`)**
-   - **Domyślny harmonogram:** Dwa razy dziennie (o 8:00 i 20:00).
-   - `cron: '0 8,20 * * *'`
-   - **Jak działa:** Wykorzystuje ScraperAPI (jeśli dodano klucz `SCRAPER_API_KEY`) aby ominąć zabezpieczenia sklepów.
+1. **Obieg Pełny (`.github/workflows/price-check-full.yml`)**: korzysta z ScraperAPI (jeśli dodano sekret `SCRAPER_API_KEY`), aby ominąć zabezpieczenia sklepów.
+2. **Obieg Szybki (`.github/workflows/price-check-fast.yml`)**: działa bez ScraperAPI. Jeśli sklep go zablokuje, cicho pomija ten produkt (bez błędów na Discordzie).
 
-2. **Obieg Szybki (`.github/workflows/price-check-fast.yml`)**
-   - **Domyślny harmonogram:** Co godzinę, z wyłączeniem 8:00 i 20:00.
-   - `cron: '0 0-7,9-19,21-23 * * *'`
-   - **Jak działa:** Działa bez ScraperAPI. Sprawdza sklepy. Jeśli jakiś sklep go zablokuje, cicho ignoruje ten produkt (nie zużywając limitów i nie spamując błędami na Discord).
+Wyzwalanie cykliczne możesz ustawić np. w cron-job.org (wywołanie `workflow_dispatch` przez API GitHuba), albo dopisać `schedule: - cron: '...'` w plikach `.yml`.
 
-Możesz dowolnie zmieniać te harmonogramy, edytując odpowiednie pliki `.yml` i modyfikując linijkę `cron:`.
+**Lokalnie (zalecane dla sklepów blokujących GitHub):** uruchom skrypt raz dziennie z Harmonogramu zadań Windows. Tryb `local` jest domyślny poza GitHub Actions i używa Impit oraz przeglądarki headless (zainstalowany Chrome lub Edge). Z domowego IP przechodzą m.in. guess.com, gildia.pl i zara.com, których GitHub Actions nie obsłuży.
 
 ---
 
@@ -174,7 +170,10 @@ Możesz uruchomić skrypt bezpośrednio na swoim komputerze.
 
 3. Uzupełnij zmienne w `.env` swoimi danymi.
 
-4. Uruchom skrypt testowy:
+4. Uruchom skrypt (ładuje `.env` przez `--env-file`, wymaga Node.js 20.6+; `--dry-run` nie zapisuje do arkusza i nie wysyła powiadomień):
    ```bash
-   npm run check
+   node --env-file=.env src/index.js --dry-run
    ```
+   Skrypt `npm run check` nie wczytuje pliku `.env`.
+
+5. Test pojedynczej strony i selektora: `node scripts/test-selector.js "<URL>" ["<selektor>"]`. Bez selektora narzędzie podpowie kandydatów na selektor ceny.

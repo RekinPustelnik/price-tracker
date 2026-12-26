@@ -166,17 +166,24 @@ price-tracker/
 ├── .github/
 │   └── workflows/
 │       ├── price-check-full.yml  # Obieg pełny (z użyciem ScraperAPI)
-│       └── price-check-fast.yml  # Obieg szybki (bez ScraperAPI, pomija blokady)
+│       ├── price-check-fast.yml  # Obieg szybki (bez ScraperAPI, pomija blokady)
+│       └── probe-fetch.yml       # Diagnostyka: czy strony przechodzą z runnera GitHub Actions
 ├── docs/                     # Dokumentacja szczegółowa
 │   ├── ARCHITECTURE.md       # Architektura, przepływ danych, moduły
 │   ├── CONFIGURATION.md      # Instrukcja konfiguracji usług krok po kroku
 │   └── SCRAPING_GUIDE.md     # Poradnik dobierania selektorów CSS i parsera cen
 ├── src/
 │   ├── index.js              # Główny skrypt orkiestrujący
-│   ├── scraper.js            # Pobieranie stron, nagłówki, fallback ScraperAPI, parser
+│   ├── scraper.js            # Pobieranie stron (fetch → Impit → headless → ScraperAPI), parser cen i rabatów
+│   ├── impit-fetch.js        # Pobieranie z odciskiem TLS/HTTP2 przeglądarki (Impit)
+│   ├── browser-fetch.js      # Prawdziwa przeglądarka headless (playwright-core + Chrome/Edge)
 │   ├── daily-limit.js        # Limit: ScraperAPI maks. raz dziennie na produkt
+│   ├── price-candidates.js   # Podpowiedzi selektora ceny i wyszukiwanie tekstu na stronie
 │   ├── sheets.js             # Komunikacja z Google Sheets API v4
 │   └── discord.js            # Wysyłanie powiadomień na Discord
+├── scripts/
+│   ├── test-selector.js      # Tester selektorów, podpowiedzi kandydatów, opcja --find
+│   └── probe-fetch.js        # Diagnostyka pobierania (dla probe-fetch.yml)
 ├── .env.example              # Szablon zmiennych środowiskowych
 ├── package.json              # Zależności i skrypty npm
 └── README.md                 # Główny dokument repozytorium

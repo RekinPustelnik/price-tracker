@@ -246,8 +246,6 @@ async function main() {
             console.log(`  ✓ Zalando: kupon ${scrapedEval.couponCode || 'ze strony'} (${scrapedEval.newDiscountedPrice} zł) jest KORZYSTNIEJSZY niż stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% (${standingEval.newDiscountedPrice} zł)`);
           }
         }
-      } else if (isZalandoSeller) {
-        console.log(`  ℹ Zalando: stały rabat ${ZALANDO_CUSTOM_PROMO.percent}% przedawnił się (wygasł ${ZALANDO_PROMO_EXPIRY_LABEL})`);
       }
     }
 

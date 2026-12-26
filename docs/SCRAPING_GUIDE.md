@@ -7,13 +7,13 @@ Niniejszy dokument szczegółowo wyjaśnia, jak poprawnie dobierać selektory CS
 ## 1. Jak Price Tracker pobiera dane?
 
 Aplikacja wykorzystuje model **lekkiego scrapingu serwerowego**:
-1. Wykonywane jest zapytanie HTTP `GET` z nagłówkami naśladującymi przeglądarkę (lub zapytanie przez proxy ScraperAPI).
+1. Wykonywane jest zapytanie HTTP `GET` z nagłówkami naśladującymi przeglądarkę. Gdy sklep blokuje (403 lub strona-wyzwanie antybotowe), bot próbuje kolejno: emulacji przeglądarki (Impit), prawdziwej przeglądarki headless (tylko tryb `local`) i na końcu proxy ScraperAPI (maks. raz dziennie na produkt).
 2. Zwrócona odpowiedź HTML jest parsowana przez bibliotekę **Cheerio** (odpowiednik jQuery w Node.js).
 3. Na drzewie DOM wykonywane jest zapytanie za pomocą przekazanego **selektora CSS** (`$(selector).first().text()`).
 4. Odczytany tekst jest przekazywany do funkcji `parsePrice()`, która wyodrębnia kwotę jako typ numeryczny.
 
 > [!NOTE]
-> Ponieważ Price Tracker nie uruchamia pełnej przeglądarki ze środowiskiem graficznym (jak Puppeteer czy Playwright), zużywa ułamek megabajta pamięci RAM i wykonuje się błyskawicznie w ramach darmowych limitów GitHub Actions.
+> Domyślnie Price Tracker pobiera strony lekko (zwykły `fetch` + Cheerio), więc zużywa ułamek megabajta pamięci RAM i działa błyskawicznie. Przeglądarka headless (zainstalowany Chrome/Edge, `playwright-core`) jest uruchamiana tylko lokalnie i tylko wtedy, gdy zwykłe metody zawiodą. GitHub Actions jej nie używa (tryb `cloud`).
 
 ---
 
@@ -28,7 +28,10 @@ Aplikacja wykorzystuje model **lekkiego scrapingu serwerowego**:
 - **Szybka metoda**: Kliknij prawym przyciskiem myszy na zaznaczony węzeł w DevTools → **Kopiuj** (Copy) → **Kopiuj selektor** (Copy selector).
 - **Lepsza metoda (Manualna)**: Zidentyfikuj unikalną klasę CSS lub atrybut danych (`data-*`), który jest odporny na drobne zmiany układu strony.
 
-### Krok 3: Test w konsoli przeglądarki
+### Krok 3a: Podpowiedź selektora z narzędzia (bez DevTools)
+Uruchom lokalnie `node scripts/test-selector.js "<URL produktu>"` (bez selektora). Narzędzie pobiera stronę tak jak bot i wypisuje kandydatów: cenę z JSON-LD, meta tagi z ceną oraz elementy z tekstem wyglądającym jak cena, każdy z gotowym selektorem i liczbą trafień na stronie. Sprawdź wybrany selektor: `node scripts/test-selector.js "<URL>" "<selektor>"` (w PowerShellu cudzysłowy wewnątrz selektora zamień na apostrofy). Opcja `--find "tekst"` pokazuje, gdzie na stronie leży np. kod rabatowy (w DOM, w osadzonym JSON-ie albo wcale w HTML-u pobieranym przez bota).
+
+### Krok 3b: Test w konsoli przeglądarki
 Otwórz zakładkę **Console** w DevTools i wpisz:
 
 ```javascript
@@ -101,8 +104,9 @@ Skrypt umożliwia podanie selektora rabatu w kolumnie **C zakładki `Domeny`** (
 | **footshop.pl** | `[itemprop="price"]` | — | Pobiera cenę z mikrodanych Schema. |
 | **modivo.pl** | `price > .price-container > .price-wrapper` | `promotion-badge` | Pobiera bazę i badge rabatowy. |
 | **wojas.pl** | `#priceSelected` | `.box-list-product-code` | Wyciąga cenę z kodem EXTRA. |
-| **zalando.pl** | `[data-testid="pdp-price-container"] span` | *(automat GraphQL)* | Rabat i progi wykrywane automatycznie + reguła stałego rabatu prywatnego (`ZALANDO_CUSTOM_PROMO`). Wymaga ScraperAPI (tryb pełny). |
-| **guess.eu** | `.price .sales .value` | — | Omija starą cenę w `.price__strike-through-detail`. Wymaga ScraperAPI (Cloudflare). |
+| **zalando.pl** | `[data-testid="pdp-price-container"] span` | *(automat GraphQL)* | Rabat i progi wykrywane automatycznie + reguła stałego rabatu prywatnego (`ZALANDO_CUSTOM_PROMO`). Przechodzi zwykłym pobraniem. |
+| **jdsports.pl** | `span.price` | *(automat)* | Kod z banera („-15% od 300 zł \| kod: SANTA15”) odczytywany automatycznie z osadzonego JSON-a (`extractJdDiscount`). „-22%” przy cenie to zwykła przecena, już w cenie. |
+| **guess.eu** | `.price .sales .value` | — | Omija starą cenę w `.price__strike-through-detail`. Z domowego IP przechodzi przez Impit; z GitHub Actions blokowany (403). |
 | **perfectblue.pl** | `p.price ins .amount, p.price .amount` | — | Obsługuje motyw Flatsome/WooCommerce. |
 | **answear.com** | `[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]` | — | Dynamiczne klasy styli CSS. |
 | **zibru.com** | `.price-item` | — | Standardowy Shopify. |
@@ -121,8 +125,9 @@ Skrypt umożliwia podanie selektora rabatu w kolumnie **C zakładki `Domeny`** (
 ### Problem 2: Błąd `403 Forbidden` / `BLOCKED`
 - **Przyczyna**: System antybotowy sklepu (np. Cloudflare Bot Management) rozpoznał zapytanie.
 - **Rozwiązanie**:
-  1. Upewnij się, że masz skonfigurowany sekret `SCRAPER_API_KEY` w repozytorium GitHub.
-  2. Obieg pełny (`price-check-full.yml`) automatycznie przekieruje nieudane zapytanie przez proxy ScraperAPI.
+  1. Uruchom bota **lokalnie** (z domowego IP): `node --env-file=.env src/index.js`. Tryb `local` próbuje kolejno zwykły fetch, Impit i przeglądarkę headless. Część sklepów (np. guess.com, gildia.pl, zara.com) przepuszcza je z domowego IP, a z GitHub Actions blokuje wszystko.
+  2. Jeśli sklep blokuje także lokalnie (np. next.pl), dodaj `SCRAPER_API_KEY` (lokalnie w `.env`, w chmurze jako sekret repozytorium). ScraperAPI jest używane ostatnie i maks. raz dziennie na produkt (wg kolumny „Ostatnie sprawdzenie”); limit wyłączysz przez `SCRAPER_API_ONCE_PER_DAY=0`.
+  3. Dla domen, które zawsze zawodzą, możesz wyłączyć tylko przeglądarkę headless zmienną `BROWSER_FALLBACK=0`.
 
 ### Problem 3: Selektor zwraca złą cenę (np. cenę wariantu lub raty)
 - **Przyczyna**: Zbyt ogólny selektor (np. `span.price`), który dopasował pierwszą cenę na stronie (np. "Rata od 25 zł/mies.").
