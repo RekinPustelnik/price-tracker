@@ -45,7 +45,7 @@ Do bezpiecznej komunikacji z Google Sheets API bez konieczności interaktywnego 
 
 1. Otwórz [Google Sheets](https://sheets.google.com/) i utwórz **Nowy pusty arkusz**.
 2. Nadaj mu czytelną nazwę (np. `Monitoring Cen`).
-3. Utwórz w arkuszu dwie zakładki o nazwach: **`Produkty`** oraz **`Domeny`**.
+3. Utwórz w arkuszu zakładkę o nazwie **`Produkty`**. (Dawna zakładka `Domeny` nie jest już używana: selektory sklepów są w `src/domains.js`.)
 
 ### Zakładka 1: `Produkty`
 W pierwszym wierszu (wiersz nagłówkowy) wprowadź poniższe kolumny od **A** do **M**:
@@ -66,15 +66,8 @@ W pierwszym wierszu (wiersz nagłówkowy) wprowadź poniższe kolumny od **A** d
 | **L** | `Ostatnie sprawdzenie` | Data i godzina ostatniej weryfikacji *(wypełnia automat)* |
 | **M** | `Licznik błędów` | Liczba kolejnych nieudanych prób pobrania *(wypełnia automat)* |
 
-### Zakładka 2: `Domeny`
-W pierwszym wierszu wprowadź nagłówki:
-
-| Kolumna | Nazwa nagłówka | Przeznaczenie |
-|:---:|---|---|
-| **A** | `Domena` | Nazwa domeny (np. `zalando.pl`, `modivo.pl`, `footshop.pl` lub pełny adres URL) |
-| **B** | `Domyślny Selektor Ceny` | Główny selektor CSS ceny dla tego sklepu |
-| **C** | `Domyślny Selektor Rabatu` | Selektor elementu z kodem lub procentem rabatu (opcjonalny) |
-| **D** | `Uwagi` | Opcjonalne notatki własne |
+### Selektory sklepów (`src/domains.js`)
+Domyślne selektory ceny i rabatu per sklep to mapa w kodzie: `'domena.pl': { price: '…', discount: '…' }`. Pole `discount` jest opcjonalne, a subdomeny dziedziczą regułę domeny. Kolejność szukania ceny: kolumna C w `Produkty` → reguła z `src/domains.js` → JSON-LD / meta / `itemprop` z pobranej strony. Sklep z danymi strukturalnymi nie potrzebuje wpisu.
 
 4. **Udostępnij arkusz dla bota**:
    - Kliknij zielony przycisk **Udostępnij** (Share) w prawym górnym rogu.

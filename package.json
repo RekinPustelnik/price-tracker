@@ -7,7 +7,7 @@
     "check": "node src/index.js",
     "check:dry": "node src/index.js --dry-run",
     "test-selector": "node scripts/test-selector.js",
-    "test": "node tests/scraper.test.js && node tests/daily-limit.test.js && node tests/price-candidates.test.js"
+    "test": "node tests/scraper.test.js && node tests/daily-limit.test.js && node tests/price-candidates.test.js && node tests/domains.test.js"
   },
   "dependencies": {
     "cheerio": "^1.0.0",

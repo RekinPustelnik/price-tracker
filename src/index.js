@@ -1,5 +1,6 @@
 import { scrapePrice, isZalandoDomain, closeBrowsers } from './scraper.js';
-import { getProducts, getDomainConfig, updatePrice, incrementErrorCount } from './sheets.js';
+import { getProducts, updatePrice, incrementErrorCount } from './sheets.js';
+import { findDomainRule } from './domains.js';
 import { sendPriceAlert, sendErrorAlert } from './discord.js';
 import { wasCheckedToday, dailyLimitEnabled } from './daily-limit.js';
 
@@ -115,9 +116,6 @@ async function main() {
   }
   console.log('');
 
-  const domainConfig = await getDomainConfig();
-  console.log(`Załadowano konfigurację dla ${Object.keys(domainConfig).length} domen z zakładki 'Domeny'.`);
-
   let products;
   try {
     products = await getProducts();
@@ -152,29 +150,13 @@ async function main() {
         hostname = new URL(product.url).hostname.replace(/^www\./, '');
     } catch(e) {}
 
-    const selectorCeny = product.selektor || (domainConfig[hostname] ? domainConfig[hostname].priceSelector : '');
-    const selectorRabatu = product.selektorRabatu || (domainConfig[hostname] ? domainConfig[hostname].discountSelector : '');
+    // Selektory: nadpisanie z arkusza „Produkty” > reguła sklepu z src/domains.js > brak (wtedy JSON-LD / meta)
+    const domainRule = findDomainRule(hostname);
+    const selectorCeny = product.selektor || domainRule?.price || '';
+    const selectorRabatu = product.selektorRabatu || domainRule?.discount || '';
 
     console.log(`\n[${product.nazwa}] (${hostname})`);
     console.log(`  URL: ${product.url}`);
-    
-    if (!selectorCeny) {
-        console.error(`  ✗ Brak selektora ceny (ani nadpisanego, ani domyślnego dla domeny) — pomijam`);
-        stats.otherErrors++;
-        if (!isDryRun) {
-          try {
-            const newCount = await incrementErrorCount(product.row, product.bledyZRzedu);
-            if (newCount >= ERROR_ALERT_THRESHOLD && newCount % ERROR_ALERT_THRESHOLD === 0) {
-              await sendErrorAlert(product, newCount, 'Brak selektora ceny (brak w arkuszu Produkty i Domeny)', '(brak)');
-            }
-          } catch (sheetErr) {
-            console.error(`  ✗ Błąd zapisu licznika: ${sheetErr.message}`);
-          }
-        } else {
-          console.log(`  [DRY-RUN] Pomijam incrementErrorCount i sendErrorAlert`);
-        }
-        continue;
-    }
 
     // ScraperAPI maks. raz dziennie na produkt: jeśli kolumna „Ostatnie sprawdzenie” wskazuje na dziś,
     // krok ScraperAPI zostanie pominięty (darmowe metody działają normalnie).

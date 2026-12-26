@@ -389,27 +389,42 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
         }
       }
 
-      const $el = $(effectiveSelector).first();
       let rawText = '';
-      
-      if ($el.is('meta')) {
-        rawText = $el.attr('content') || '';
-      } else if ($el.is('input')) {
-        rawText = $el.val() || '';
-      } else {
-        const clone = $el.clone();
-        clone.find('script, style, noscript').remove();
-        rawText = clone.text().trim();
+      if (effectiveSelector) {
+        const $el = $(effectiveSelector).first();
+        if ($el.is('meta')) {
+          rawText = $el.attr('content') || '';
+        } else if ($el.is('input')) {
+          rawText = $el.val() || '';
+        } else {
+          const clone = $el.clone();
+          clone.find('script, style, noscript').remove();
+          rawText = clone.text().trim();
+        }
       }
+      const fromSelector = Boolean(rawText);
 
-      // Fallback dla domen SPA: jeśli główny selektor nie zadziałał, próbuj alternatyw
-      if (!rawText && requiresJsRender(domain)) {
-        console.log(`    ↳ Selektor "${effectiveSelector}" pusty — próbuję fallback (JSON-LD / meta / heurystyka)...`);
-        rawText = extractPriceFallback($, domain);
+      // Selektor pusty albo go nie ma: cena z danych strukturalnych tej samej, już pobranej strony.
+      // Dzięki temu zmiana szablonu sklepu nie uruchamia kolejnych prób i cięższych metod pobierania.
+      if (!rawText) {
+        const reason = effectiveSelector ? `Selektor "${effectiveSelector}" pusty` : 'Brak selektora';
+        if (requiresJsRender(domain)) {
+          // Domeny SPA: dodatkowo pomocnicze selektory i heurystyka DOM
+          console.log(`    ↳ ${reason} — próbuję fallback (JSON-LD / meta / heurystyka)...`);
+          rawText = extractPriceFallback($, domain);
+        } else {
+          const structured = extractStructuredPrice($);
+          if (structured) {
+            console.log(`    ↳ ${reason} — cena z ${structured.source}: "${structured.raw}"`);
+            rawText = structured.raw;
+          }
+        }
       }
 
       if (!rawText) {
-        throw new Error(`Selektor "${effectiveSelector}" nie znalazł elementu lub element jest pusty`);
+        throw new Error(effectiveSelector
+          ? `Selektor "${effectiveSelector}" nie znalazł elementu lub element jest pusty (brak też ceny w JSON-LD/meta)`
+          : 'Brak selektora, a strona nie ma ceny w JSON-LD/meta (dodaj selektor w src/domains.js albo w kolumnie C arkusza)');
       }
 
       const price = parsePrice(rawText);
@@ -417,7 +432,10 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
       if (price === null) {
         throw new Error(`Nie udało się sparsować ceny z tekstu: "${rawText}"`);
       }
-      
+
+      // Kontrola przestarzałego selektora: cena z selektora vs dane strukturalne tej samej strony (tylko log)
+      if (fromSelector) warnIfPriceDiverges($, price);
+
       let discount = null;
       if (isAnswearDomain(domain)) {
         // Answear: rabat czytany w całości w kodzie (selektor rabatu z arkusza jest ignorowany) — patrz extractAnswearExtra
@@ -487,31 +505,64 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
 }
 
 /**
- * Heurystyczna ekstrakcja ceny z wyrenderowanego HTML domen SPA.
- * Próbuje kolejno: JSON-LD, meta tagi, przeszukiwanie DOM.
- * Zwraca surowy tekst ceny lub '' jeśli nie znaleziono.
+ * Cena z danych strukturalnych strony (bez heurystyk, bez logowania): JSON-LD (schema.org Product/Offer),
+ * meta product:price:amount / og:price:amount, itemprop="price".
+ * @returns {{raw: string, source: string}|null}
  */
-function extractPriceFallback($, domain) {
-  // 1. JSON-LD (schema.org Product)
+export function extractStructuredPrice($) {
   const ldScripts = $('script[type="application/ld+json"]');
   for (let i = 0; i < ldScripts.length; i++) {
     try {
       const json = JSON.parse($(ldScripts[i]).html());
       const price = findPriceInJsonLd(json);
-      if (price) {
-        console.log(`    ✓ Fallback: cena z JSON-LD = "${price}"`);
-        return String(price);
-      }
+      if (price && parsePrice(String(price)) !== null) return { raw: String(price), source: 'JSON-LD' };
     } catch { /* ignoruj błędy parsowania JSON */ }
   }
 
-  // 2. Meta tagi product:price:amount lub og:price:amount
   const metaPrice = $('meta[property="product:price:amount"]').attr('content') ||
                     $('meta[property="og:price:amount"]').attr('content') ||
                     $('meta[name="product:price:amount"]').attr('content');
-  if (metaPrice) {
-    console.log(`    ✓ Fallback: cena z meta tag = "${metaPrice}"`);
-    return metaPrice;
+  if (metaPrice && parsePrice(metaPrice) !== null) return { raw: metaPrice, source: 'meta' };
+
+  const $item = $('[itemprop="price"]').first();
+  if ($item.length) {
+    const raw = ($item.attr('content') || $item.text() || '').trim();
+    if (raw && parsePrice(raw) !== null) return { raw, source: 'itemprop' };
+  }
+  return null;
+}
+
+/** Próg rozjazdu ceny z selektora i z danych strukturalnych, powyżej którego logujemy ostrzeżenie. */
+const PRICE_DIVERGENCE_THRESHOLD = 0.05;
+
+/**
+ * Loguje ostrzeżenie, gdy cena z selektora różni się od ceny w danych strukturalnych o więcej niż 5%.
+ * Nie zmienia wyniku (strukturalna cena bywa ceną innego wariantu albo ceną po rabacie sklepu); służy
+ * tylko do wychwycenia przestarzałego selektora. Zwraca opis rozjazdu albo null.
+ */
+export function warnIfPriceDiverges($, price) {
+  const structured = extractStructuredPrice($);
+  if (!structured) return null;
+  const other = parsePrice(structured.raw);
+  if (other === null || !(price > 0)) return null;
+  const diff = Math.abs(price - other) / Math.max(price, other);
+  if (diff <= PRICE_DIVERGENCE_THRESHOLD) return null;
+  const msg = `Rozjazd cen: selektor ${price} vs ${structured.source} ${other} (różnica ${(diff * 100).toFixed(0)}%) — sprawdź selektor`;
+  console.warn(`  ⚠ ${msg}`);
+  return msg;
+}
+
+/**
+ * Heurystyczna ekstrakcja ceny z wyrenderowanego HTML domen SPA.
+ * Próbuje kolejno: JSON-LD, meta tagi, przeszukiwanie DOM.
+ * Zwraca surowy tekst ceny lub '' jeśli nie znaleziono.
+ */
+function extractPriceFallback($, domain) {
+  // 1-2. Dane strukturalne: JSON-LD, meta tagi, itemprop
+  const structured = extractStructuredPrice($);
+  if (structured) {
+    console.log(`    ✓ Fallback: cena z ${structured.source} = "${structured.raw}"`);
+    return structured.raw;
   }
 
   // 3. Dedykowane selektory pomocnicze dla trudnych domen

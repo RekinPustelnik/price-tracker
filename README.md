@@ -51,7 +51,7 @@ Szczegółowe poradniki i dokumentacja techniczna znajdują się w katalogu `doc
 ## 🚀 Szybki start (Konfiguracja w 10 minut)
 
 ### 1. Przygotuj arkusz Google Sheets
-W arkuszu przygotuj dwie zakładki o nazwach **`Produkty`** oraz **`Domeny`**:
+W arkuszu przygotuj jedną zakładkę o nazwie **`Produkty`**. Selektory sklepów są w kodzie (`src/domains.js`), więc zakładka `Domeny` nie jest już potrzebna (możesz ją usunąć):
 
 #### Zakładka 1: `Produkty` (Monitorowane artykuły)
 Nagłówki w wierszu 1 (od A do M):
@@ -62,25 +62,16 @@ Nagłówki w wierszu 1 (od A do M):
 
 - **Wypełniasz ręcznie**:
   - **A (Nazwa)** i **B (URL)** — wymagane dla każdego wiersza.
-  - **C (Selektor Ceny)** i **D (Selektor Rabatu)** — opcjonalne! Jeśli pozostawisz puste, skrypt automatycznie pobierze domyślny selektor z zakładki `Domeny`.
+  - **C (Selektor Ceny)** i **D (Selektor Rabatu)** — opcjonalne! Jeśli pozostawisz puste, skrypt użyje selektora sklepu z `src/domains.js`, a gdy go tam nie ma (albo chybi), weźmie cenę z danych strukturalnych strony (JSON-LD, meta, `itemprop="price"`). Wpis w kolumnie C ma pierwszeństwo.
   - **K (Alert poniżej)** — opcjonalna kwota wyzwalająca alert priorytetowy 🚨.
 - **Wypełnia automat**:
   - Kolumny **E–J** (aktualne ceny bazowe, rabaty wyliczone kwotowo/procentowo, ceny po rabacie, historia najniższych cen i najlepszy rabat).
   - Kolumny **L–M** (data ostatniego sprawdzenia oraz licznik kolejnych nieudanych prób pobrania).
 
-#### Zakładka 2: `Domeny` (Domyślne selektory per sklep)
-Nagłówki w wierszu 1:
+#### Selektory sklepów: `src/domains.js`
+Mapa `domena → { price, discount }` (np. `'modivo.pl': { price: '.price > .price-container > .price-wrapper', discount: '.promotion-badge' }`). Subdomeny są dopasowywane automatycznie (`m.modivo.pl` → `modivo.pl`).
 
-| A | B | C | D |
-|---|---|---|---|
-| **Domena** | **Selektor Ceny** | **Selektor Rabatu** | **Uwagi** |
-
-Przykładowe konfiguracje:
-- `footshop.pl` | `[itemprop="price"]` | *(puste)*
-- `modivo.pl` | `price > .price-container > .price-wrapper` | `promotion-badge`
-- `wojas.pl` | `#priceSelected` | `.box-list-product-code`
-- `zalando.pl` | `[data-testid="pdp-price-container"] span` | *(puste — kupony i progi pobierane automatycznie z danych strony)*
-- `jdsports.pl` | `span.price` | *(puste — kod z banera, np. „-15% od 300 zł | kod: SANTA15”, jest odczytywany automatycznie z danych strony; „-22%” przy cenie to zwykła obniżka i jest już w cenie)*
+**Kolejność szukania ceny:** 1) selektor z kolumny C arkusza „Produkty”, 2) selektor sklepu z `src/domains.js`, 3) gdy selektora brak albo nic nie znalazł: JSON-LD / meta / `itemprop` z tej samej, już pobranej strony. Sklep z poprawnymi danymi strukturalnymi nie wymaga więc żadnego wpisu: wystarczy wkleić link do arkusza. Jeśli selektor i dane strukturalne różnią się o więcej niż 5%, w logu pojawia się ostrzeżenie „Rozjazd cen” (podpowiedź, że selektor jest przestarzały). Rabaty Zalando, JD Sports i Answear są czytane w kodzie niezależnie od selektora.
 
 ### 2. Utwórz Google Cloud Service Account
 1. Wejdź na [Google Cloud Console](https://console.cloud.google.com/), stwórz projekt i włącz **Google Sheets API**.

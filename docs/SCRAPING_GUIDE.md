@@ -44,7 +44,7 @@ document.querySelector('.product-price .price-normal').textContent.trim()
 // Powinno zwrócić np.: "2 499,00 zł"
 ```
 
-Jeśli polecenie zwraca poprawny tekst zawierający cenę, selektor nadaje się do wpisania w zakładce **`Domeny` (kolumna B — Selektor Ceny)** lub bezpośrednio w zakładce **`Produkty` (kolumna C — Selektor ceny override)**.
+Jeśli polecenie zwraca poprawny tekst zawierający cenę, selektor nadaje się do wpisania w `src/domains.js` (pole `price` dla całego sklepu) lub bezpośrednio w zakładce **`Produkty` (kolumna C — Selektor ceny override)**. Najpierw sprawdź jednak, czy sklep nie ma ceny w JSON-LD (`npm run test-selector -- <URL>` bez selektora ją pokaże): wtedy wpis w ogóle nie jest potrzebny.
 
 ---
 
@@ -78,7 +78,7 @@ Funkcja `parsePrice(text)` zdefiniowana w [src/scraper.js](file:///D:/Programowa
 
 ## 5. Jak działa ekstrakcja rabatów (`parseDiscountDomain`)?
 
-Skrypt umożliwia podanie selektora rabatu w kolumnie **C zakładki `Domeny`** (lub nadpisanie w kolumnie **D zakładki `Produkty`**). Odczytany tekst jest przetwarzany w zależności od domeny:
+Skrypt umożliwia podanie selektora rabatu w polu `discount` w `src/domains.js` (lub nadpisanie w kolumnie **D zakładki `Produkty`**). Odczytany tekst jest przetwarzany w zależności od domeny:
 
 1. **Wojas (`wojas.pl`)**:
    - Sklep podaje informację np. *"Ten produkt kupisz za 181.30 zł z kodem EXTRA30"*.

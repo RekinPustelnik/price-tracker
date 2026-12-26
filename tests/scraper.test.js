@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra, answearClubDiscount, pickBestAnswearDiscount, extractAnswearRegularPrice } from '../src/scraper.js';
+import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra, answearClubDiscount, pickBestAnswearDiscount, extractAnswearRegularPrice, extractStructuredPrice, warnIfPriceDiverges } from '../src/scraper.js';
 
 console.log('Uruchamianie testów detekcji blokad i Next.pl w price-tracker...');
 
@@ -641,6 +641,73 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(res.discount.isFinalPrice, true);
   assert.equal(res.discount.value, 180);
   assert.match(res.discount.discountStr, /Answear Club/);
+}
+
+// 31-34. Cena bez selektora albo po chybieniu selektora: dane strukturalne tej samej strony (dla każdej domeny)
+{
+  const ld = (price) => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Body","offers":{"@type":"Offer","priceCurrency":"GBP","price":"${price}","availability":"https://schema.org/InStock"}}</script>`;
+  const makeFetch = (html, counter) => async () => { counter.n++; return { ok: true, status: 200, statusText: 'OK', text: async () => html }; };
+  const savedKey = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  const opts = (counter, html) => ({ mode: 'cloud', retryDelayMs: 0, fetchImpl: makeFetch(html, counter) });
+
+  // 31. brak selektora + JSON-LD (np. annsummers.com): cena bez żadnej konfiguracji, jedno pobranie
+  {
+    const c = { n: 0 };
+    const html = `<html><head><title>Body</title>${ld('47.00')}</head><body></body></html>`;
+    const res = await scrapePrice('https://www.annsummers.com/p/body/2028304.html', '', '', 'annsummers.com', opts(c, html));
+    assert.equal(res.price, 47);
+    assert.equal(res.error, null);
+    assert.equal(c.n, 1, 'bez ponownych pobrań');
+  }
+
+  // 32. selektor chybił na zwykłej (nie-SPA) domenie: cena z JSON-LD zamiast błędu i kolejnych prób
+  {
+    const c = { n: 0 };
+    const html = `<html><head><title>Sklep</title>${ld('129.99')}</head><body><div class="nowa-klasa">x</div></body></html>`;
+    const res = await scrapePrice('https://sklep.example/p/1', '.stara-klasa-ceny', '', 'sklep.example', opts(c, html));
+    assert.equal(res.price, 129.99);
+    assert.equal(res.error, null);
+    assert.equal(c.n, 1, 'chybiony selektor nie uruchamia ponownego pobierania');
+  }
+
+  // 33. meta i itemprop też są źródłem; kolejność: JSON-LD, meta, itemprop
+  {
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<meta property="product:price:amount" content="89,90">')), { raw: '89,90', source: 'meta' });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price" content="12.50">12,50 zł</span>')), { raw: '12.50', source: 'itemprop' });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price">25,00 zł</span>')), { raw: '25,00 zł', source: 'itemprop' });
+    assert.equal(extractStructuredPrice(cheerio.load('<div>brak</div>')), null);
+    const both = cheerio.load(`${ld('10.00')}<meta property="product:price:amount" content="99">`);
+    assert.equal(extractStructuredPrice(both).source, 'JSON-LD');
+  }
+
+  // 34. brak selektora i brak danych strukturalnych: czytelny błąd (nie „Selektor \"\" nie znalazł”)
+  {
+    const c = { n: 0 };
+    const res = await scrapePrice('https://sklep.example/p/2', '', '', 'sklep.example', opts(c, '<html><body><div>nic</div></body></html>'));
+    assert.equal(res.price, null);
+    assert.match(String(res.error), /Brak selektora/);
+  }
+
+  if (savedKey !== undefined) process.env.SCRAPER_API_KEY = savedKey;
+}
+
+// 35. Ostrzeżenie o rozjeździe selektora z danymi strukturalnymi (>5%), bez zmiany wyniku
+{
+  const html = (price) => cheerio.load(`<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"${price}"}}</script>`);
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...a) => warnings.push(a.join(' '));
+  try {
+    assert.equal(warnIfPriceDiverges(html('100.00'), 102), null, '2% to jeszcze nie rozjazd');
+    assert.equal(warnIfPriceDiverges(html('100.00'), 105), null, 'dokładnie 5% w górę: poniżej progu po normalizacji do większej ceny');
+    const msg = warnIfPriceDiverges(html('100.00'), 130);
+    assert.match(msg, /Rozjazd cen: selektor 130 vs JSON-LD 100/);
+    assert.equal(warnIfPriceDiverges(cheerio.load('<div></div>'), 130), null, 'brak danych strukturalnych: bez ostrzeżenia');
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.equal(warnings.length, 1);
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

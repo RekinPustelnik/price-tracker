@@ -22,7 +22,6 @@ flowchart TD
     end
 
     subgraph DataStore ["Baza danych (Google Sheets)"]
-        GS_DOM[Zakładka Domeny: A2:C100]
         GS_PROD[Zakładka Produkty: A2:M1000]
     end
 
@@ -44,12 +43,10 @@ flowchart TD
     MAN --> IDX
     LOC --> IDX
 
-    IDX -->|1. getDomainConfig| GS_DOM
-    GS_DOM -->|Domyślne selektory| IDX
-    IDX -->|2. getProducts| GS_PROD
+    IDX -->|1. getProducts| GS_PROD
     GS_PROD -->|Lista produktów i override'y| IDX
 
-    IDX -->|3. scrapePrice| DIR
+    IDX -->|2. findDomainRule, scrapePrice| DIR
     DIR -->|Błąd / 403| LOCAL
     LOCAL -->|Nadal zablokowane| SAPI
     LOCAL -->|HTML| PARSER
@@ -61,11 +58,11 @@ flowchart TD
     PARSER -->|Cena bazowa| IDX
     DISC_PARSER -->|Rabat / Kod / Cena po rabacie| IDX
 
-    IDX -->|4a. Sukces: updatePrice E-J, L, M| GS_PROD
-    IDX -->|4b. Błąd: incrementErrorCount L, M| GS_PROD
+    IDX -->|3a. Sukces: updatePrice E-J, L, M| GS_PROD
+    IDX -->|3b. Błąd: incrementErrorCount L, M| GS_PROD
 
-    IDX -->|5a. Gdy cena bazowa lub po rabacie spadła| DISC_DROP
-    IDX -->|5b. Gdy licznik błędów >= 5| DISC_ERR
+    IDX -->|4a. Gdy cena bazowa lub po rabacie spadła| DISC_DROP
+    IDX -->|4b. Gdy licznik błędów >= 5| DISC_ERR
 ```
 
 ---
@@ -92,7 +89,8 @@ price-tracker/
 │   ├── browser-fetch.js          # Prawdziwa przeglądarka headless (playwright-core + zainstalowany Chrome/Edge)
 │   ├── daily-limit.js            # Limit: ScraperAPI maks. raz dziennie na produkt
 │   ├── price-candidates.js       # Podpowiedzi selektora ceny i wyszukiwanie tekstu (dla test-selector)
-│   ├── sheets.js                 # Integracja z Google Sheets API v4 (Produkty i Domeny)
+│   ├── domains.js                # Mapa domena → selektory CSS (dawna zakładka „Domeny”), findDomainRule()
+│   ├── sheets.js                 # Integracja z Google Sheets API v4 (zakładka Produkty)
 │   └── discord.js                # Generowanie i wysyłka embedów Discord
 ├── scripts/
 │   ├── test-selector.js          # Tester selektorów, podpowiedzi kandydatów, opcja --find
@@ -109,10 +107,9 @@ price-tracker/
 Odpowiada za sterowanie całym procesem wykonawczym:
 1. **Inicjalizacja**: Loguje czas rozpoczęcia (strefa czasowa `Europe/Warsaw`).
 2. **Pobranie konfiguracji**:
-   - Wywołuje `getDomainConfig()` z `sheets.js` i ładuje domyślne selektory sklepów z zakładki `Domeny`.
    - Wywołuje `getProducts()` z `sheets.js` i pobiera listę produktów z zakładki `Produkty`.
 3. **Pętla przetwarzania produktów**:
-   - Dopasowuje selektory: jeśli produkt w zakładce `Produkty` posiada selektor override w kolumnie C lub D, ma on pierwszeństwo; w przeciwnym razie używany jest selektor domyślny dla danej domeny.
+   - Dopasowuje selektory: jeśli produkt w zakładce `Produkty` posiada selektor override w kolumnie C lub D, ma on pierwszeństwo; w przeciwnym razie używana jest reguła sklepu z `findDomainRule(hostname)` (`src/domains.js`). Brak obu nie jest błędem: `fetchAndParse` weźmie cenę z JSON-LD / meta / `itemprop` tej samej strony.
    - Wywołuje `scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains, scraperApiAllowed })`. `blockedDomains` to zbiór domen, na których w tym przebiegu zawiodły wszystkie metody (kolejne produkty z tej domeny pomijają metody lokalne). `scraperApiAllowed` jest `false`, gdy kolumna L („Ostatnie sprawdzenie”) wskazuje na dziś (limit ScraperAPI maks. raz dziennie na produkt, `src/daily-limit.js`, wyłączany przez `SCRAPER_API_ONCE_PER_DAY=0`).
    - Wynik `skipped` (ScraperAPI pominięte przez limit dzienny) jest tylko liczony w podsumowaniu: nie zwiększa licznika błędów ani blokad.
    - W przypadku błędu pobierania:
@@ -176,9 +173,6 @@ Uruchamiane, gdy Faza 1 jest zablokowana (HTTP 403 lub strona-wyzwanie antybotow
 
 Zarządza dwukierunkową komunikacją z Google Sheets API:
 - **Autoryzacja**: `google.auth.GoogleAuth` z użyciem konta serwisowego (Service Account).
-- **Konfiguracja domen (`getDomainConfig`)**:
-  - Odczytuje zakres `Domeny!A2:C100`.
-  - Normalizuje nazwy domen (usuwa protokoły `https://`, przedrostki `www.` i ścieżki).
 - **Pobieranie produktów (`getProducts`)**:
   - Odczytuje zakres `Produkty!A2:M1000`.
   - Mapuje kolumny od A do M: Nazwa, URL, Selektor ceny, Selektor rabatu, Cena bez rabatu, Rabat, Cena z rabatem, Najniższa bez rabatu, Najniższa z rabatem, Największy zarejestrowany rabat, Alert poniżej, Ostatnie sprawdzenie, Licznik błędów.
@@ -214,8 +208,6 @@ sequenceDiagram
     participant SAPI as ScraperAPI
     participant Discord as Webhook Discord
 
-    Engine->>Sheets: getDomainConfig() [Domeny!A2:C100]
-    Sheets-->>Engine: Konfiguracja selektorów domen
     Engine->>Sheets: getProducts() [Produkty!A2:M1000]
     Sheets-->>Engine: Lista monitorowanych produktów
 
@@ -260,8 +252,8 @@ sequenceDiagram
 |---|---|---|
 | **Kod HTTP 403 (Cloudflare/Bot block)** | Próba metod lokalnych (Impit, headless), potem Faza 2 (ScraperAPI, maks. raz dziennie na produkt). Jeśli brak klucza lub brak sukcesu, oznaczany jako `blocked`. | Strona jest pomijana bez nabijania licznika błędów w kolumnie M; licznik `blocked` zwiększony w podsumowaniu konsoli. |
 | **ScraperAPI pominięte (produkt był dziś sprawdzony)** | Krok płatny jest omijany, wynik `skipped`. | Bez zmian w arkuszu, bez błędu; podsumowanie: „Pominięte (ScraperAPI już dziś)”. |
-| **Błędny lub nieaktualny selektor CSS** | Cheerio nie odnajduje elementu w HTML. | `incrementErrorCount`: data w kolumnie L, licznik w kolumnie M rośnie o 1; po 5 błędach alert Discord. |
-| **Brak selektora dla produktu i domeny** | Skrypt wykrywa brak reguły dla danej domeny i produktu. | `incrementErrorCount`: data w kolumnie L, licznik w kolumnie M rośnie o 1; po 5 błędach alert Discord. |
+| **Błędny lub nieaktualny selektor CSS** | Cheerio nie odnajduje elementu w HTML; bot bierze cenę z JSON-LD / meta tej samej strony (bez ponownego pobierania). Błąd tylko wtedy, gdy nie ma też danych strukturalnych. | `incrementErrorCount`: data w kolumnie L, licznik w kolumnie M rośnie o 1; po 5 błędach alert Discord. |
+| **Brak selektora dla produktu i domeny** | Nie jest błędem: cena z JSON-LD / meta / `itemprop`. Błąd („Brak selektora, a strona nie ma ceny w JSON-LD/meta”) tylko gdy strona nie ma danych strukturalnych. | `incrementErrorCount`: data w kolumnie L, licznik w kolumnie M rośnie o 1; po 5 błędach alert Discord. |
 | **Błąd autoryzacji Google Sheets** | Przerwanie skryptu z kodem wyjścia `process.exit(1)`. | Zadanie w GitHub Actions kończy się statusem błędu (czerwony krzyżyk). |
 | **Brak zmiennej `DISCORD_WEBHOOK_URL`** | Ostrzeżenie w konsoli `console.warn`, pominięcie wysyłki. | Skrypt kontynuuje pracę i aktualizuje arkusz bez wywoływania awarii. |
 | **Nietypowy format ceny (spacje, waluty, przecinki)** | `parsePrice` normalizuje tekst do postaci liczbowej Float. | Prawidłowy zapis liczbowy w arkuszu. |

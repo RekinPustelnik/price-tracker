@@ -37,39 +37,6 @@ function parseSheetNumber(val) {
   return isNaN(num) ? null : num;
 }
 
-export async function getDomainConfig() {
-  const sheets = await getSheetsClient();
-  const spreadsheetId = process.env.SPREADSHEET_ID;
-  
-  let response;
-  try {
-    response = await sheets.spreadsheets.values.get({
-      spreadsheetId,
-      range: 'Domeny!A2:C100',
-    });
-  } catch (err) {
-    console.warn(`  ⚠ Nie udało się pobrać zakładki 'Domeny'. Czy na pewno istnieje? Error: ${err.message}`);
-    return {};
-  }
-
-  const rows = response.data.values || [];
-  const config = {};
-  
-  for (const row of rows) {
-     const domainStr = (row[0] || '').trim().toLowerCase();
-     if (!domainStr) continue;
-     
-     // czyszczenie z https://, http://, www. i ścieżek
-     let domain = domainStr.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
-     
-     config[domain] = {
-        priceSelector: (row[1] || '').trim(),
-        discountSelector: (row[2] || '').trim(),
-     };
-  }
-  return config;
-}
-
 export async function getProducts() {
   const sheets = await getSheetsClient();
   const spreadsheetId = process.env.SPREADSHEET_ID;
@@ -107,7 +74,7 @@ export async function getProducts() {
       ostatnieSprawdzenie: (row[COLUMNS.OSTATNIE_SPRAWDZENIE] || '').toString().trim(),
       bledyZRzedu: parseInt(row[COLUMNS.BLEDY_Z_RZEDU], 10) || 0,
     }))
-    .filter((p) => p.nazwa && p.url); // Wymagamy tylko nazwy i urla, selektor może być domyślny z Domen
+    .filter((p) => p.nazwa && p.url); // Wymagamy tylko nazwy i urla; selektor może pochodzić z src/domains.js albo z danych strukturalnych strony
 }
 
 export async function updatePrice(row, updates) {
