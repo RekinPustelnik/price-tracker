@@ -106,6 +106,9 @@ Niektóre polskie i zagraniczne sklepy (np. Morele, Media Expert) stosują zaawa
 1. Zarejestruj się bezpłatnie na [ScraperAPI.com](https://www.scraperapi.com/).
 2. Na pulpicie nawigacyjnym (Dashboard) skopiuj swój **API Key**.
 3. Darmowy plan oferuje **1 000 kredytów miesięcznie** (strony renderowane, `render=true`, kosztują 10 kredytów za żądanie). ScraperAPI jest ostatnim krokiem po darmowych metodach (zwykły fetch, Impit, przeglądarka headless) i bot używa go **maksymalnie raz dziennie na produkt** (sprawdza kolumnę „Ostatnie sprawdzenie” w arkuszu). Limit wyłączysz zmienną `SCRAPER_API_ONCE_PER_DAY=0`.
+
+### Waluta cen (`PRICE_CURRENCY`)
+Cena odczytana z danych strukturalnych (JSON-LD, meta, `itemprop`) w innej walucie niż oczekiwana (domyślnie `PLN`) jest traktowana jako błąd, żeby np. dolary z lokalizacji IP serwera CI nie trafiły do arkusza jako złotówki. Zmienna `PRICE_CURRENCY=EUR` zmienia oczekiwaną walutę, a `PRICE_CURRENCY=any` wyłącza kontrolę. Sklepy wybierające walutę wg IP (Ann Summers) mają w `src/domains.js` pole `cookie`, które wymusza kraj.
 4. Lokalnie klucz wpisz do pliku `.env` (`SCRAPER_API_KEY=...`), a dla GitHub Actions dodaj go jako sekret repozytorium.
 
 ---

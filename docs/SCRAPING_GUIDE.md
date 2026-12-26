@@ -110,6 +110,7 @@ Skrypt umożliwia podanie selektora rabatu w polu `discount` w `src/domains.js` 
 | **perfectblue.pl** | `p.price ins .amount, p.price .amount` | — | Obsługuje motyw Flatsome/WooCommerce. |
 | **answear.com** | `[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]` | — | Dynamiczne klasy styli CSS. Rabaty (extra -N% w koszyku, Answear Club 10% od ceny regularnej) bot liczy w kodzie; selektor rabatu w arkuszu zostaw pusty. |
 | **zibru.com** | `.price-item` | — | Standardowy Shopify. |
+| **annsummers.com** | *(brak: JSON-LD)* | — | Cena z danych strukturalnych. Sklep wybiera walutę wg IP (Global-e), więc reguła w `src/domains.js` wysyła ciasteczko `GlobalE_Data` wymuszające PL/PLN. Zwykły fetch dostaje 403, przechodzi Impit. Rozmiary i rabaty nie są obsługiwane. |
 
 ---
 

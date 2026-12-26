@@ -73,6 +73,8 @@ Mapa `domena → { price, discount }` (np. `'modivo.pl': { price: '.price > .pri
 
 **Kolejność szukania ceny:** 1) selektor z kolumny C arkusza „Produkty”, 2) selektor sklepu z `src/domains.js`, 3) gdy selektora brak albo nic nie znalazł: JSON-LD / meta / `itemprop` z tej samej, już pobranej strony. Sklep z poprawnymi danymi strukturalnymi nie wymaga więc żadnego wpisu: wystarczy wkleić link do arkusza. Jeśli selektor i dane strukturalne różnią się o więcej niż 5%, w logu pojawia się ostrzeżenie „Rozjazd cen” (podpowiedź, że selektor jest przestarzały). Rabaty Zalando, JD Sports i Answear są czytane w kodzie niezależnie od selektora.
 
+**Waluta i kraj.** Część sklepów wybiera walutę wg lokalizacji IP (np. Ann Summers przez Global-e: z serwera w USA pokazuje USD, z Polski PLN). Reguła sklepu może mieć pole `cookie`, wysyłane do sklepu w zwykłym fetch, Impit i przeglądarce headless (nie do ScraperAPI). Dla `annsummers.com` ciasteczko `GlobalE_Data` wymusza Polskę i PLN, więc cena jest taka sama lokalnie i w GitHub Actions. Dodatkowo cena z JSON-LD / meta w walucie innej niż `PRICE_CURRENCY` (domyślnie PLN) kończy się błędem zamiast zapisu obcej waluty jako złotówek.
+
 ### 2. Utwórz Google Cloud Service Account
 1. Wejdź na [Google Cloud Console](https://console.cloud.google.com/), stwórz projekt i włącz **Google Sheets API**.
 2. W **IAM & Admin → Service Accounts** utwórz konto serwisowe i wygeneruj klucz w formacie **JSON**.
@@ -92,6 +94,7 @@ W swoim repozytorium na GitHubie przejdź do **Settings → Secrets and variable
 | `DISCORD_WEBHOOK_URL` | Adres URL webhooka Discord |
 | `SCRAPER_API_KEY` | *(Opcjonalnie)* Darmowy klucz z [ScraperAPI](https://www.scraperapi.com/) do omijania blokad |
 | `SCRAPER_API_ONCE_PER_DAY` | *(Opcjonalnie)* `0` wyłącza limit „ScraperAPI maks. raz dziennie na produkt” (domyślnie włączony) |
+| `PRICE_CURRENCY` | *(Opcjonalnie)* oczekiwana waluta cen z danych strukturalnych (domyślnie `PLN`). Cena w innej walucie (np. USD z lokalizacji IP serwera) jest błędem, a nie zapisem w arkuszu. `any` wyłącza kontrolę |
 | `ANSWEAR_CLUB` | *(Opcjonalnie)* `0` wyłącza doliczanie rabatu Answear Club (stałe 10% od ceny regularnej; domyślnie włączone) |
 
 Po dodaniu sekretów przejdź do zakładki **Actions** w GitHubie i uruchom wybrany workflow (Pełny lub Szybki) ręcznie, używając przycisku *Run workflow*.
