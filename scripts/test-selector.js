@@ -5,6 +5,7 @@
 // Użycie:
 //   node scripts/test-selector.js <url> [selektor_ceny] [selektor_rabatu]
 //   node scripts/test-selector.js <url>        (bez selektora: podpowie kandydatów na selektor ceny)
+//   node scripts/test-selector.js <url> --find "SANTA15"   (gdzie na stronie jest dany tekst, np. kod rabatowy)
 //   npm run test-selector
 // =============================================================================
 
@@ -14,7 +15,7 @@ import * as cheerio from 'cheerio';
 import { parsePrice, parseDiscountDomain, parsePromoExpiry, detectBotBlock, getRealBrowserFetch, closeBrowsers } from '../src/scraper.js';
 import { getImpitFetch } from '../src/impit-fetch.js';
 import { browserFallbackEnabled } from '../src/browser-fetch.js';
-import { findPriceCandidates, printPriceCandidates } from '../src/price-candidates.js';
+import { findPriceCandidates, printPriceCandidates, findTextOnPage, printTextMatches } from '../src/price-candidates.js';
 
 const USER_AGENTS = [
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
@@ -40,7 +41,17 @@ async function main() {
   console.log('🛠️  Price Tracker — Tester selektorów CSS i stron sklepów');
   console.log('================================================================\n');
 
-  let [, , url, selector, discountSelector] = process.argv;
+  // Opcja --find "tekst": pokazuje, gdzie na stronie (i w jakim HTML-u) występuje podany tekst, np. kod rabatowy.
+  const rawArgs = process.argv.slice(2);
+  let findText = null;
+  const positional = [];
+  for (let i = 0; i < rawArgs.length; i++) {
+    const arg = rawArgs[i];
+    if (arg === '--find') findText = rawArgs[++i] ?? null;
+    else if (arg.startsWith('--find=')) findText = arg.slice('--find='.length);
+    else positional.push(arg);
+  }
+  let [url, selector, discountSelector] = positional;
 
   if (!url) {
     const rl = readline.createInterface({ input, output });
@@ -176,6 +187,8 @@ async function main() {
   console.log(`🏷️  Tytuł (og:title/title): ${pageTitle}`);
   console.log(`🖼️  Miniaturka (og:image):  ${ogImage || '(brak tagu og:image)'}`);
   console.log(`🌐 Favicon domeny:         ${faviconUrl}`);
+
+  if (findText) printTextMatches(findTextOnPage($, html, findText), findText);
 
   // Bez selektora: podpowiedz kandydatów (JSON-LD, meta, elementy wyglądające jak cena)
   if (!selector) printPriceCandidates(findPriceCandidates($));

@@ -112,3 +112,69 @@ export function printPriceCandidates(candidates, log = console.log) {
     log('  (nic nie znaleziono — cena może być doładowywana przez JavaScript)');
   }
 }
+
+function clipText(text, max) {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max)}…` : t;
+}
+
+/**
+ * Szuka podanego tekstu (np. kodu rabatowego "SANTA15") na stronie: w elementach DOM
+ * (z gotowym selektorem i fragmentem HTML) oraz w skryptach / JSON-ie osadzonym w stronie.
+ *
+ * @param {import('cheerio').CheerioAPI} $
+ * @param {string} html surowy HTML strony
+ * @param {string} needle szukany tekst (wielkość liter bez znaczenia)
+ */
+export function findTextOnPage($, html, needle, limit = 8) {
+  const lower = needle.toLowerCase();
+  const elements = [];
+  $('body *').each((_, el) => {
+    if (['script', 'style', 'noscript'].includes(el.tagName)) return;
+    const node = $(el);
+    // tylko najgłębsze elementy, które zawierają szukany tekst
+    const deeper = node.children().toArray().some((child) => $(child).text().toLowerCase().includes(lower));
+    if (deeper || !node.text().toLowerCase().includes(lower)) return;
+    const parent = node.parent();
+    elements.push({
+      selector: selectorFor($, el),
+      text: clipText(node.text(), 120),
+      html: clipText($.html(el) ?? '', 300),
+      parentSelector: parent.length && parent[0].tagName ? selectorFor($, parent[0]) : '',
+    });
+  });
+
+  const inScripts = [];
+  $('script').each((_, el) => {
+    const code = $(el).html() ?? '';
+    const idx = code.toLowerCase().indexOf(lower);
+    if (idx >= 0) inScripts.push(clipText(code.slice(Math.max(0, idx - 150), idx + needle.length + 150), 320));
+  });
+
+  return {
+    inDom: elements.slice(0, limit),
+    inScripts: inScripts.slice(0, 3),
+    totalInHtml: html.toLowerCase().split(lower).length - 1,
+  };
+}
+
+export function printTextMatches(found, needle, log = console.log) {
+  log(`\n--- Szukanie tekstu "${needle}" na stronie ---`);
+  log(`Wystąpień w pobranym HTML: ${found.totalInHtml}`);
+  if (found.totalInHtml === 0) {
+    log('Nie ma go w HTML, który dostaje bot — element jest doładowywany przez JavaScript (wtedy potrzebna jest przeglądarka headless).');
+    return;
+  }
+  if (found.inDom.length) {
+    log('W elementach strony:');
+    found.inDom.forEach((m) => {
+      log(`  selektor: ${m.selector}   (rodzic: ${m.parentSelector || '-'})`);
+      log(`  tekst:    "${m.text}"`);
+      log(`  HTML:     ${m.html}`);
+    });
+  }
+  if (found.inScripts.length) {
+    log('W skryptach / JSON-ie osadzonym w stronie:');
+    found.inScripts.forEach((s) => log(`  …${s}…`));
+  }
+}

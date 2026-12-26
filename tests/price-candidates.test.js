@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { findPriceCandidates, selectorFor } from '../src/price-candidates.js';
+import { findPriceCandidates, selectorFor, findTextOnPage } from '../src/price-candidates.js';
 
 console.log('Uruchamianie testów podpowiedzi selektora ceny...');
 
@@ -31,5 +31,21 @@ assert.ok(!c.elements.some((e) => e.text.includes('999')), 'tekst ze <script> je
 assert.ok(c.elements.some((e) => e.selector === 'span' && e.matches > 2));
 
 assert.equal(selectorFor($, $('#nonexistent')[0] ?? $('span.was')[0]), 'span.was');
+
+// findTextOnPage: kod w bannerze (DOM) i w skrypcie (JSON)
+{
+  const page = `<html><body><div class="promo-banner"><span class="promo-code" data-e2e="promo-code">SANTA15</span><i class="copy"></i></div>
+  <script>window.__DATA__={"promo":{"code":"santa15","percent":15}}</script></body></html>`;
+  const $p = cheerio.load(page);
+  const found = findTextOnPage($p, page, 'SANTA15');
+  assert.equal(found.totalInHtml, 2);
+  assert.equal(found.inDom.length, 1);
+  assert.equal(found.inDom[0].selector, 'span[data-e2e="promo-code"].promo-code');
+  assert.equal(found.inDom[0].text, 'SANTA15');
+  assert.match(found.inDom[0].html, /<span/);
+  assert.equal(found.inScripts.length, 1);
+  assert.match(found.inScripts[0], /"percent":15/);
+  assert.equal(findTextOnPage($p, page, 'BRAK_TAKIEGO').totalInHtml, 0);
+}
 
 console.log('✅ Testy podpowiedzi selektora ceny zakończone sukcesem!');
