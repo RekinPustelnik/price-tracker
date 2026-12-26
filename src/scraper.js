@@ -421,10 +421,11 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
       let discount = null;
       if (isAnswearDomain(domain)) {
         // Answear: rabat czytany w całości w kodzie (selektor rabatu z arkusza jest ignorowany) — patrz extractAnswearExtra
-        discount = extractAnswearExtra($);
-        if (discount) {
-          console.log(`  ✓ Answear: extra -${discount.value}% w koszyku${discount.minOrderAmount ? ` (min. ${discount.minOrderAmount} zł)` : ''}`);
-        }
+        const extra = extractAnswearExtra($);
+        const club = answearClubDiscount(price, extractAnswearRegularPrice($));
+        if (extra) console.log(`  ✓ Answear: extra -${extra.value}% w koszyku${extra.minOrderAmount ? ` (min. ${extra.minOrderAmount} zł)` : ''}`);
+        if (club) console.log(`  ✓ Answear Club: ${club.value.toFixed(2)} zł (-${ANSWEAR_CLUB.percent}% od ceny regularnej)`);
+        discount = pickBestAnswearDiscount(price, extra, club);
       } else if (discountSelector) {
         const cloneDesc = $(discountSelector).first().clone();
         cloneDesc.find('script, style, noscript').remove();
@@ -909,6 +910,56 @@ export function extractAnswearExtra($) {
   }
 
   return { value, isPercent: true, couponCode: null, minOrderAmount, expiresAt: null, rawCode: null };
+}
+
+/** Answear Club: stały rabat procentowy liczony od ceny regularnej (wyłączany zmienną ANSWEAR_CLUB=0). */
+export const ANSWEAR_CLUB = { percent: 10, label: 'Answear Club' };
+
+/** Cena regularna z karty produktu: "Cena regularna: 439,99 zł -60%". Brak = produkt bez przeceny. */
+export function extractAnswearRegularPrice($) {
+  const pick = (text) => {
+    const m = text.replace(/\s+/g, ' ').match(/Cena\s+regularna:?\s*(\d[\d\s]*(?:[.,]\d+)?)\s*zł/i);
+    return m ? parsePrice(m[1]) : null;
+  };
+  const root = $('[data-test="activeProductCard"]').first();
+  const fromCard = root.length ? pick(root.text()) : null;
+  if (fromCard !== null) return fromCard;
+  const body = $('body').clone();
+  body.find('script, style, noscript').remove();
+  return pick(body.text()); // pierwsze wystąpienie na stronie należy do głównego produktu
+}
+
+/**
+ * Rabat Answear Club: stałe 10% od ceny regularnej. Jeśli cena aktualna jest już niższa lub równa
+ * cenie po tym rabacie (przecena >= 10% od ceny regularnej), klub niczego nie dodaje.
+ * Brak ceny regularnej oznacza produkt bez przeceny (cena regularna = cena aktualna).
+ *
+ * @returns {object|null} rabat typu "cena finalna" (isFinalPrice) albo null
+ */
+export function answearClubDiscount(price, regularPrice = null, env = process.env) {
+  if (String(env.ANSWEAR_CLUB ?? '1').trim() === '0') return null;
+  if (!(price > 0)) return null;
+  const regular = regularPrice && regularPrice > 0 ? regularPrice : price;
+  const clubPrice = Math.round(regular * (1 - ANSWEAR_CLUB.percent / 100) * 100) / 100;
+  if (!(clubPrice < price)) return null;
+  return {
+    isFinalPrice: true,
+    value: clubPrice,
+    couponCode: null,
+    minOrderAmount: null,
+    expiresAt: null,
+    rawCode: null,
+    discountStr: `${ANSWEAR_CLUB.label} (-${ANSWEAR_CLUB.percent}% od ceny regularnej ${regular.toFixed(2)} zł)`,
+    messageTemplate: `${ANSWEAR_CLUB.label}: stałe ${ANSWEAR_CLUB.percent}% od ceny regularnej (${regular.toFixed(2)} zł); nie łączy się z przeceną większą niż ${ANSWEAR_CLUB.percent}%`,
+  };
+}
+
+/** Wybiera korzystniejszy z rabatów Answear (extra % w koszyku albo klub). Remis wygrywa klub (bez progu zamówienia). */
+export function pickBestAnswearDiscount(price, extra, club) {
+  if (!extra) return club ?? null;
+  if (!club) return extra;
+  const extraPrice = price * (1 - extra.value / 100);
+  return club.value <= extraPrice ? club : extra;
 }
 
 export function isJdSportsDomain(domain) {

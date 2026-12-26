@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra } from '../src/scraper.js';
+import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra, answearClubDiscount, pickBestAnswearDiscount, extractAnswearRegularPrice } from '../src/scraper.js';
 
 console.log('Uruchamianie testów detekcji blokad i Next.pl w price-tracker...');
 
@@ -559,6 +559,7 @@ assert.equal(detectBotBlock(404), false);
   const page = `<html><body><div data-test="activeProductCard">
     <span data-test="productLabel">-21%</span><span data-test="productLabel">extra -5% w koszyku*</span>
     <div class="Price__wrapper__ab12"><div class="Price__priceSale__x"><span>175,99 zł</span></div></div>
+    <div>Cena regularna: 439,99 zł -60%</div>
     <div class="club">Korzystaj z rabatu 10% od cen regularnych. Za ten produkt odłożysz do 18,00 zł</div>
     <p>*extra -5% w koszyku przy zakupach za min. 399 zł.</p></div></body></html>`;
   const priceSel = '[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]';
@@ -568,7 +569,7 @@ assert.equal(detectBotBlock(404), false);
     retryDelayMs: 0,
   });
   assert.equal(res.price, 175.99);
-  assert.equal(res.discount.value, 5, 'nie -21% (przecena) ani 10% (klub)');
+  assert.equal(res.discount.value, 5, 'nie -21% (przecena); klub nie dolicza się, bo przecena (-60%) jest większa niż 10% od ceny regularnej');
   assert.equal(res.discount.minOrderAmount, 399);
 
   // selektor rabatu z arkusza jest ignorowany (rabat czytany w kodzie) — nawet błędny nie psuje wyniku
@@ -580,7 +581,7 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(res2.discount.minOrderAmount, 399);
 
   // strona bez rabatu extra -> brak rabatu (sama przecena)
-  const plain = `<html><body><span data-test="productLabel">-21%</span><div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div></body></html>`;
+  const plain = `<html><body><div data-test="activeProductCard"><span data-test="productLabel">-21%</span><div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div><div>Cena regularna: 439,99 zł -60%</div></div></body></html>`;
   const res3 = await scrapePrice('https://answear.com/p/x', priceSel, discSel, 'answear.com', {
     fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => plain }),
     retryDelayMs: 0,
@@ -591,7 +592,7 @@ assert.equal(detectBotBlock(404), false);
 
   // plakietki podobnych produktów ("extra -10%") nie mogą trafić do tego produktu
   const similar = `<html><body><div data-test="activeProductCard"><span data-test="productLabel">-21%</span>
-    <div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div></div>
+    <div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div><div>Cena regularna: 439,99 zł</div></div>
     <section class="similar"><span data-test="productLabel">extra -10% w koszyku*</span></section>
     <p>*extra -10% w koszyku przy zakupach za min. 399 zł.</p></body></html>`;
   const res4 = await scrapePrice('https://answear.com/p/y', priceSel, discSel, 'answear.com', {
@@ -600,6 +601,46 @@ assert.equal(detectBotBlock(404), false);
   });
   assert.equal(res4.price, 175.99);
   assert.equal(res4.discount ?? null, null, 'extra z kafelka podobnego produktu nie jest rabatem tego produktu');
+}
+
+// 29. Answear Club: stałe 10% od ceny regularnej; nie dolicza się, gdy przecena >= 10% od ceny regularnej
+{
+  assert.equal(answearClubDiscount(100, null).value, 90, 'brak ceny regularnej = produkt bez przeceny');
+  assert.equal(answearClubDiscount(100, 100).value, 90);
+  assert.equal(answearClubDiscount(100, 105).value, 94.5, 'przecena <10% -> klub obniża do 90% ceny regularnej');
+  assert.equal(answearClubDiscount(100, 120), null, '90% z 120 = 108 > 100');
+  assert.equal(answearClubDiscount(90, 100), null, 'przecena równa 10% -> klub niczego nie dodaje');
+  assert.equal(answearClubDiscount(175.99, 439.99), null, 'sweter -60%');
+  assert.equal(answearClubDiscount(100, 100, { ANSWEAR_CLUB: '0' }), null, 'wyłączony zmienną');
+  assert.equal(answearClubDiscount(100, 100).isFinalPrice, true);
+
+  const club = answearClubDiscount(100, 100);
+  const extra5 = { value: 5, isPercent: true, minOrderAmount: 399 };
+  const extra20 = { value: 20, isPercent: true, minOrderAmount: 399 };
+  assert.equal(pickBestAnswearDiscount(100, extra5, club), club, 'klub (90) lepszy niż extra -5% (95)');
+  assert.equal(pickBestAnswearDiscount(100, extra20, club), extra20, 'extra -20% (80) lepszy niż klub (90)');
+  assert.equal(pickBestAnswearDiscount(100, null, club), club);
+  assert.equal(pickBestAnswearDiscount(100, extra5, null), extra5);
+  assert.equal(pickBestAnswearDiscount(100, null, null), null);
+  assert.equal(pickBestAnswearDiscount(100, { value: 10, isPercent: true }, club), club, 'remis (90 = 90) wygrywa klub, bo bez progu zamówienia');
+
+  const cheerioMod = await import('cheerio');
+  assert.equal(extractAnswearRegularPrice(cheerioMod.load('<div data-test="activeProductCard">Cena regularna: 1 299,99 zł -50%</div>')), 1299.99);
+  assert.equal(extractAnswearRegularPrice(cheerioMod.load('<div data-test="activeProductCard">Cena aktualna: 100 zł</div>')), null);
+}
+
+// 30. Answear: produkt bez przeceny (nie ma "Cena regularna") dostaje rabat klubowy 10%
+{
+  const page = `<html><body><div data-test="activeProductCard"><div class="Price__wrapper__a"><div class="Price__priceRegular__b"><span>200,00 zł</span></div></div></div></body></html>`;
+  const priceSel = '[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]';
+  const res = await scrapePrice('https://answear.com/p/z', priceSel, '', 'answear.com', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => page }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res.price, 200);
+  assert.equal(res.discount.isFinalPrice, true);
+  assert.equal(res.discount.value, 180);
+  assert.match(res.discount.discountStr, /Answear Club/);
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

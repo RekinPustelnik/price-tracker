@@ -108,7 +108,7 @@ Skrypt umożliwia podanie selektora rabatu w kolumnie **C zakładki `Domeny`** (
 | **jdsports.pl** | `span.price` | *(automat)* | Kod z banera („-15% od 300 zł \| kod: SANTA15”) odczytywany automatycznie z osadzonego JSON-a (`extractJdDiscount`). „-22%” przy cenie to zwykła przecena, już w cenie. |
 | **guess.eu** | `.price .sales .value` | — | Omija starą cenę w `.price__strike-through-detail`. Z domowego IP przechodzi przez Impit; z GitHub Actions blokowany (403). |
 | **perfectblue.pl** | `p.price ins .amount, p.price .amount` | — | Obsługuje motyw Flatsome/WooCommerce. |
-| **answear.com** | `[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]` | — | Dynamiczne klasy styli CSS. |
+| **answear.com** | `[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]` | — | Dynamiczne klasy styli CSS. Rabaty (extra -N% w koszyku, Answear Club 10% od ceny regularnej) bot liczy w kodzie; selektor rabatu w arkuszu zostaw pusty. |
 | **zibru.com** | `.price-item` | — | Standardowy Shopify. |
 
 ---

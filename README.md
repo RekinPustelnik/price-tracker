@@ -101,6 +101,7 @@ W swoim repozytorium na GitHubie przejdź do **Settings → Secrets and variable
 | `DISCORD_WEBHOOK_URL` | Adres URL webhooka Discord |
 | `SCRAPER_API_KEY` | *(Opcjonalnie)* Darmowy klucz z [ScraperAPI](https://www.scraperapi.com/) do omijania blokad |
 | `SCRAPER_API_ONCE_PER_DAY` | *(Opcjonalnie)* `0` wyłącza limit „ScraperAPI maks. raz dziennie na produkt” (domyślnie włączony) |
+| `ANSWEAR_CLUB` | *(Opcjonalnie)* `0` wyłącza doliczanie rabatu Answear Club (stałe 10% od ceny regularnej; domyślnie włączone) |
 
 Po dodaniu sekretów przejdź do zakładki **Actions** w GitHubie i uruchom wybrany workflow (Pełny lub Szybki) ręcznie, używając przycisku *Run workflow*.
 *(Automatyczne harmonogramy zostały wyłączone, aby oszczędzać limit minut w GitHub Actions - czytaj FAQ).*

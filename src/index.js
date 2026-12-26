@@ -55,7 +55,7 @@ function evaluateDiscount(newPrice, discount) {
   if (discount.isFinalPrice) {
     newDiscountedPrice = discount.value;
     const saved = newPrice - newDiscountedPrice;
-    discountStr = couponCode ? `Kod: ${couponCode} (-${saved.toFixed(2)} zł)` : `-${saved.toFixed(2)} zł`;
+    discountStr = discount.discountStr || (couponCode ? `Kod: ${couponCode} (-${saved.toFixed(2)} zł)` : `-${saved.toFixed(2)} zł`);
   } else if (discount.isPercent) {
     newDiscountedPrice = newPrice * (1 - discount.value / 100);
     if (!discountStr) {
