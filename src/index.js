@@ -161,7 +161,7 @@ async function main() {
     // ScraperAPI maks. raz dziennie na produkt: jeśli kolumna „Ostatnie sprawdzenie” wskazuje na dziś,
     // krok ScraperAPI zostanie pominięty (darmowe metody działają normalnie).
     const scraperApiAllowed = !(scraperApiDailyLimit && wasCheckedToday(product.ostatnieSprawdzenie));
-    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains, scraperApiAllowed });
+    const result = await scrapePrice(product.url, selectorCeny, selectorRabatu, hostname, { blockedDomains, scraperApiAllowed, cookie: domainRule?.cookie });
 
     if (result.skipped) {
       stats.skippedScraperApi++;

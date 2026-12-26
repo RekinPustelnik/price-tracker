@@ -8,6 +8,8 @@
 // (ok, status, statusText, text()), więc można go podać jako `fetchImpl` do scrapera.
 // =============================================================================
 
+import { parseCookieHeader } from './cookies.js';
+
 const NAV_TIMEOUT_MS = 45_000;
 const LAUNCH_TIMEOUT_MS = 30_000;
 const SETTLE_MS = 15_000;
@@ -106,8 +108,14 @@ export function createBrowserFetch({ launcher, channels = DEFAULT_CHANNELS, look
     }
   }
 
-  async function browserFetch(url) {
+  async function browserFetch(url, init = {}) {
     const { context } = await ensureSession();
+    // Własny nagłówek Cookie (np. wymuszenie kraju sklepu) trafia do kontekstu przeglądarki jako ciasteczka tej witryny.
+    const customCookie = init?.headers?.Cookie ?? init?.headers?.cookie;
+    if (customCookie) {
+      const origin = new URL(url).origin;
+      await context.addCookies(parseCookieHeader(customCookie).map(({ name, value }) => ({ name, value, url: origin })));
+    }
     const page = await context.newPage();
     try {
       const origin = new URL(url).origin;

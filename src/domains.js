@@ -4,6 +4,7 @@
 // Klucz to domena bez „www.” (subdomeny są dopasowywane automatycznie, np. m.modivo.pl → modivo.pl).
 //   price    — selektor ceny; opcjonalny, gdy strona ma cenę w JSON-LD / meta (wtedy bot znajdzie ją sam).
 //   discount — selektor rabatu (opcjonalny); Zalando, JD Sports i Answear czytają rabaty w kodzie.
+//   cookie   — ciasteczko wysyłane do sklepu (opcjonalne), np. wymuszenie kraju i waluty (patrz annsummers.com).
 //
 // Kolejność szukania ceny:
 //   1. selektor z kolumny C arkusza „Produkty” (nadpisanie dla jednego produktu),
@@ -30,6 +31,12 @@ export const DOMAIN_RULES = {
   'guess.eu': { price: '.price .sales .value' },
   'guess.com': { price: '.price .sales .value' },
   'jdsports.pl': { price: 'span.price' },
+  // Ann Summers wybiera kraj i walutę przez Global-e wg lokalizacji IP (z serwera w USA pokazuje USD). Ciasteczko
+  // GlobalE_Data wymusza Polskę i PLN, więc cena jest ta sama niezależnie od tego, skąd działa bot. Cena idzie z JSON-LD,
+  // a rozmiary i rabat nie są tu obsługiwane. apiVersion pochodzi ze strony (clientsdk 2.1.4).
+  'annsummers.com': {
+    cookie: 'GlobalE_Data=%7B%22countryISO%22%3A%22PL%22%2C%22cultureCode%22%3A%22pl%22%2C%22currencyCode%22%3A%22PLN%22%2C%22apiVersion%22%3A%222.1.4%22%7D',
+  },
 };
 
 /** Zamienia adres lub nazwę hosta na samą domenę: małe litery, bez protokołu, „www.”, ścieżki i parametrów. */

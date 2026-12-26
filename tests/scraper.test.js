@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra, answearClubDiscount, pickBestAnswearDiscount, extractAnswearRegularPrice, extractStructuredPrice, warnIfPriceDiverges } from '../src/scraper.js';
+import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra, answearClubDiscount, pickBestAnswearDiscount, extractAnswearRegularPrice, extractStructuredPrice, warnIfPriceDiverges, expectedCurrency, checkCurrency } from '../src/scraper.js';
 
 console.log('Uruchamianie testów detekcji blokad i Next.pl w price-tracker...');
 
@@ -645,7 +645,7 @@ assert.equal(detectBotBlock(404), false);
 
 // 31-34. Cena bez selektora albo po chybieniu selektora: dane strukturalne tej samej strony (dla każdej domeny)
 {
-  const ld = (price) => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Body","offers":{"@type":"Offer","priceCurrency":"GBP","price":"${price}","availability":"https://schema.org/InStock"}}</script>`;
+  const ld = (price, cur = 'PLN') => `<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Body","offers":{"@type":"Offer","priceCurrency":"${cur}","price":"${price}","availability":"https://schema.org/InStock"}}</script>`;
   const makeFetch = (html, counter) => async () => { counter.n++; return { ok: true, status: 200, statusText: 'OK', text: async () => html }; };
   const savedKey = process.env.SCRAPER_API_KEY;
   delete process.env.SCRAPER_API_KEY;
@@ -673,9 +673,10 @@ assert.equal(detectBotBlock(404), false);
 
   // 33. meta i itemprop też są źródłem; kolejność: JSON-LD, meta, itemprop
   {
-    assert.deepEqual(extractStructuredPrice(cheerio.load('<meta property="product:price:amount" content="89,90">')), { raw: '89,90', source: 'meta' });
-    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price" content="12.50">12,50 zł</span>')), { raw: '12.50', source: 'itemprop' });
-    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price">25,00 zł</span>')), { raw: '25,00 zł', source: 'itemprop' });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<meta property="product:price:amount" content="89,90">')), { raw: '89,90', source: 'meta', currency: null });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<meta property="product:price:amount" content="89,90"><meta property="product:price:currency" content="pln">')), { raw: '89,90', source: 'meta', currency: 'PLN' });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price" content="12.50">12,50 zł</span><meta itemprop="priceCurrency" content="EUR">')), { raw: '12.50', source: 'itemprop', currency: 'EUR' });
+    assert.deepEqual(extractStructuredPrice(cheerio.load('<span itemprop="price">25,00 zł</span>')), { raw: '25,00 zł', source: 'itemprop', currency: null });
     assert.equal(extractStructuredPrice(cheerio.load('<div>brak</div>')), null);
     const both = cheerio.load(`${ld('10.00')}<meta property="product:price:amount" content="99">`);
     assert.equal(extractStructuredPrice(both).source, 'JSON-LD');
@@ -708,6 +709,67 @@ assert.equal(detectBotBlock(404), false);
     console.warn = origWarn;
   }
   assert.equal(warnings.length, 1);
+}
+
+// 36. Kontrola waluty: cena z danych strukturalnych w obcej walucie nie trafia do arkusza jako złotówki
+{
+  const ld = (price, cur) => `<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","priceCurrency":"${cur}","price":"${price}"}}</script>`;
+  const page = (cur) => `<html><head><title>Body</title>${ld('24.00', cur)}</head><body></body></html>`;
+  const savedKey = process.env.SCRAPER_API_KEY;
+  const savedCur = process.env.PRICE_CURRENCY;
+  delete process.env.SCRAPER_API_KEY;
+  delete process.env.PRICE_CURRENCY;
+  const run = (html) => scrapePrice('https://www.annsummers.com/p/x/1.html', '', '', 'annsummers.com', {
+    mode: 'cloud', retryDelayMs: 0, fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => html }),
+  });
+
+  assert.equal(expectedCurrency({}), 'PLN');
+  assert.equal(expectedCurrency({ PRICE_CURRENCY: 'eur' }), 'EUR');
+  assert.equal(expectedCurrency({ PRICE_CURRENCY: 'any' }), null);
+  assert.equal(expectedCurrency({ PRICE_CURRENCY: '' }), null);
+
+  const usd = await run(page('USD'));
+  assert.equal(usd.price, null, 'USD nie może wylądować w arkuszu jako PLN');
+  assert.match(String(usd.error), /w USD, oczekiwano PLN/);
+
+  const pln = await run(page('PLN'));
+  assert.equal(pln.price, 24);
+
+  process.env.PRICE_CURRENCY = 'any';
+  assert.equal((await run(page('USD'))).price, 24, 'PRICE_CURRENCY=any wyłącza kontrolę');
+  delete process.env.PRICE_CURRENCY;
+
+  // cena z selektora w obcej walucie danych strukturalnych: tylko ostrzeżenie
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...a) => warnings.push(a.join(' '));
+  try {
+    checkCurrency({ raw: '24', source: 'JSON-LD', currency: 'USD' }, false, {});
+    assert.equal(warnings.length, 1);
+    assert.doesNotThrow(() => checkCurrency({ raw: '24', source: 'JSON-LD', currency: null }, true, {}));
+    assert.doesNotThrow(() => checkCurrency(null, true, {}));
+    assert.throws(() => checkCurrency({ raw: '24', source: 'JSON-LD', currency: 'GBP' }, true, {}), /w GBP/);
+  } finally {
+    console.warn = origWarn;
+  }
+
+  if (savedKey !== undefined) process.env.SCRAPER_API_KEY = savedKey;
+  if (savedCur !== undefined) process.env.PRICE_CURRENCY = savedCur;
+}
+
+// 37. Cookie reguły sklepu: wysyłane do sklepu, ale nigdy do ScraperAPI
+{
+  const seen = [];
+  const savedKey = process.env.SCRAPER_API_KEY;
+  delete process.env.SCRAPER_API_KEY;
+  const html = `<html><head><title>X</title><script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","priceCurrency":"PLN","price":"105.00"}}</script></head><body></body></html>`;
+  const res = await scrapePrice('https://www.annsummers.com/p/x/1.html', '', '', 'annsummers.com', {
+    mode: 'cloud', retryDelayMs: 0, cookie: 'GlobalE_Data=abc',
+    fetchImpl: async (url, init) => { seen.push({ url, cookie: init.headers?.Cookie ?? null }); return { ok: true, status: 200, statusText: 'OK', text: async () => html }; },
+  });
+  assert.equal(res.price, 105);
+  assert.deepEqual(seen, [{ url: 'https://www.annsummers.com/p/x/1.html', cookie: 'GlobalE_Data=abc' }]);
+  if (savedKey !== undefined) process.env.SCRAPER_API_KEY = savedKey;
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

@@ -8,7 +8,8 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createImpitFetch } from '../src/impit-fetch.js';
-import { detectBotBlock } from '../src/scraper.js';
+import { detectBotBlock, scrapePrice } from '../src/scraper.js';
+import { findDomainRule } from '../src/domains.js';
 
 const [, , reportPath, ...urls] = process.argv;
 if (!reportPath || urls.length === 0) {
@@ -53,6 +54,17 @@ for (const url of urls) {
       lines.push(`  ${name.padEnd(14)} HTTP ${res.status}  ${Date.now() - started} ms  html=${body.length}  zablokowane=${blocked}  tytul="${title}"`);
     } catch (err) {
       lines.push(`  ${name.padEnd(14)} BŁĄD ${String(err.message).slice(0, 120)}`);
+    }
+  }
+  // Test końcowy: dokładnie ta ścieżka co w bocie (reguła sklepu z src/domains.js, selektor lub JSON-LD, kontrola waluty)
+  if (process.env.PROBE_SCRAPE === '1') {
+    try {
+      const host = new URL(url).hostname.replace(/^www\./, '');
+      const rule = findDomainRule(host);
+      const res = await scrapePrice(url, rule?.price ?? '', rule?.discount ?? '', host, { mode: 'cloud', retryDelayMs: 0, cookie: rule?.cookie });
+      lines.push(`  scrapePrice    cena=${res.price} blocked=${res.blocked ?? false} error=${res.error ?? '-'}`);
+    } catch (err) {
+      lines.push(`  scrapePrice    BŁĄD ${String(err.message).slice(0, 160)}`);
     }
   }
   lines.push('');

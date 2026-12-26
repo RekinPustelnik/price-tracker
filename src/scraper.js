@@ -185,6 +185,7 @@ export async function scrapePrice(url, selector, discountSelector = '', domain =
   const fetchOptions = {
     fetchImpl: options.fetchImpl,
     retryDelayMs: options.retryDelayMs,
+    cookie: options.cookie, // opcjonalne ciasteczko wymuszające kraj/walutę (reguła sklepu w src/domains.js)
   };
 
   // ── Domeny SPA / z ochroną antybotową (np. Zara, Next) ──
@@ -342,11 +343,13 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
   let allBlocked = true;
   let lastError = '';
   const fetchFn = options.fetchImpl || globalThis.fetch;
+  const sameHost = (() => { try { return new URL(targetUrl).host === new URL(originalUrl).host; } catch { return false; } })();
+  const requestHeaders = options.cookie && sameHost ? { ...headers, Cookie: options.cookie } : headers;
 
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
       const response = await fetchFn(targetUrl, {
-        headers,
+        headers: requestHeaders,
         signal: AbortSignal.timeout(timeoutMs),
         redirect: 'follow',
       });
@@ -403,6 +406,7 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
         }
       }
       const fromSelector = Boolean(rawText);
+      let structuredUsed = null;
 
       // Selektor pusty albo go nie ma: cena z danych strukturalnych tej samej, już pobranej strony.
       // Dzięki temu zmiana szablonu sklepu nie uruchamia kolejnych prób i cięższych metod pobierania.
@@ -417,6 +421,7 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
           if (structured) {
             console.log(`    ↳ ${reason} — cena z ${structured.source}: "${structured.raw}"`);
             rawText = structured.raw;
+            structuredUsed = structured;
           }
         }
       }
@@ -432,6 +437,9 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
       if (price === null) {
         throw new Error(`Nie udało się sparsować ceny z tekstu: "${rawText}"`);
       }
+
+      // Kontrola waluty: cena z danych strukturalnych w obcej walucie (np. USD z lokalizacji IP serwera) to nie złotówki
+      checkCurrency(structuredUsed ?? (fromSelector ? extractStructuredPrice($) : null), structuredUsed !== null);
 
       // Kontrola przestarzałego selektora: cena z selektora vs dane strukturalne tej samej strony (tylko log)
       if (fromSelector) warnIfPriceDiverges($, price);
@@ -514,22 +522,58 @@ export function extractStructuredPrice($) {
   for (let i = 0; i < ldScripts.length; i++) {
     try {
       const json = JSON.parse($(ldScripts[i]).html());
-      const price = findPriceInJsonLd(json);
-      if (price && parsePrice(String(price)) !== null) return { raw: String(price), source: 'JSON-LD' };
+      const offer = findOfferInJsonLd(json);
+      if (offer && parsePrice(String(offer.price)) !== null) {
+        return { raw: String(offer.price), source: 'JSON-LD', currency: normalizeCurrency(offer.currency) };
+      }
     } catch { /* ignoruj błędy parsowania JSON */ }
   }
 
   const metaPrice = $('meta[property="product:price:amount"]').attr('content') ||
                     $('meta[property="og:price:amount"]').attr('content') ||
                     $('meta[name="product:price:amount"]').attr('content');
-  if (metaPrice && parsePrice(metaPrice) !== null) return { raw: metaPrice, source: 'meta' };
+  if (metaPrice && parsePrice(metaPrice) !== null) {
+    const metaCurrency = $('meta[property="product:price:currency"]').attr('content') ||
+                         $('meta[property="og:price:currency"]').attr('content') ||
+                         $('meta[name="product:price:currency"]').attr('content');
+    return { raw: metaPrice, source: 'meta', currency: normalizeCurrency(metaCurrency) };
+  }
 
   const $item = $('[itemprop="price"]').first();
   if ($item.length) {
     const raw = ($item.attr('content') || $item.text() || '').trim();
-    if (raw && parsePrice(raw) !== null) return { raw, source: 'itemprop' };
+    if (raw && parsePrice(raw) !== null) {
+      const itemCurrency = $('[itemprop="priceCurrency"]').first().attr('content') || $('[itemprop="priceCurrency"]').first().text();
+      return { raw, source: 'itemprop', currency: normalizeCurrency(itemCurrency) };
+    }
   }
   return null;
+}
+
+function normalizeCurrency(value) {
+  const code = String(value ?? '').trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+/**
+ * Oczekiwana waluta cen (domyślnie PLN). Zmienna PRICE_CURRENCY=EUR zmienia ją, a "any" (lub puste) wyłącza kontrolę.
+ * Chroni przed zapisaniem ceny w obcej walucie (np. USD z lokalizacji IP serwera CI) jako złotówek.
+ */
+export function expectedCurrency(env = process.env) {
+  const raw = String(env.PRICE_CURRENCY ?? 'PLN').trim().toUpperCase();
+  return raw === '' || raw === 'ANY' ? null : raw;
+}
+
+/**
+ * Waluta strony inna niż oczekiwana (domyślnie PLN): dla ceny z danych strukturalnych to błąd (nie zapisujemy
+ * dolarów jako złotówek), dla ceny z selektora tylko ostrzeżenie.
+ */
+export function checkCurrency(structured, priceIsFromStructured, env = process.env) {
+  const expected = expectedCurrency(env);
+  if (!structured || !structured.currency || !expected || structured.currency === expected) return;
+  const msg = `Strona podaje cenę w ${structured.currency}, oczekiwano ${expected} (sklep wybiera walutę wg lokalizacji IP; uruchom bota lokalnie albo dodaj ciasteczko kraju w src/domains.js)`;
+  if (priceIsFromStructured) throw new Error(msg);
+  console.warn(`  ⚠ ${msg}`);
 }
 
 /** Próg rozjazdu ceny z selektora i z danych strukturalnych, powyżej którego logujemy ostrzeżenie. */
@@ -607,14 +651,14 @@ function extractPriceFallback($, domain) {
 /**
  * Rekurencyjnie przeszukuje obiekt JSON-LD w poszukiwaniu ceny produktu.
  */
-function findPriceInJsonLd(obj) {
+function findOfferInJsonLd(obj) {
   if (!obj || typeof obj !== 'object') return null;
 
   // Obsługa tablicy (np. @graph)
   if (Array.isArray(obj)) {
     for (const item of obj) {
-      const price = findPriceInJsonLd(item);
-      if (price) return price;
+      const offer = findOfferInJsonLd(item);
+      if (offer) return offer;
     }
     return null;
   }
@@ -624,14 +668,14 @@ function findPriceInJsonLd(obj) {
       obj['@type'] === 'AggregateOffer' ||
       (Array.isArray(obj['@type']) && (obj['@type'].includes('Product') || obj['@type'].includes('Offer')))) {
     // Bezpośrednia cena
-    if (obj.price) return obj.price;
+    if (obj.price) return { price: obj.price, currency: obj.priceCurrency ?? null };
     // offers.price
     if (obj.offers) {
-      const offersPrice = findPriceInJsonLd(obj.offers);
-      if (offersPrice) return offersPrice;
+      const offer = findOfferInJsonLd(obj.offers);
+      if (offer) return { price: offer.price, currency: offer.currency ?? obj.priceCurrency ?? null };
     }
     // lowPrice / highPrice
-    if (obj.lowPrice) return obj.lowPrice;
+    if (obj.lowPrice) return { price: obj.lowPrice, currency: obj.priceCurrency ?? null };
   }
 
   // Przeszukaj zagnieżdżone obiekty
@@ -639,11 +683,16 @@ function findPriceInJsonLd(obj) {
     if (key.startsWith('@')) continue;
     const val = obj[key];
     if (typeof val === 'object') {
-      const price = findPriceInJsonLd(val);
-      if (price) return price;
+      const offer = findOfferInJsonLd(val);
+      if (offer) return offer;
     }
   }
   return null;
+}
+
+/** Sama cena z JSON-LD (zachowane dla starszych wywołań). */
+function findPriceInJsonLd(obj) {
+  return findOfferInJsonLd(obj)?.price ?? null;
 }
 
 /**

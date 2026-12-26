@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { Impit } from 'impit';
+import { mergeCookieHeaders } from './cookies.js';
 
 const TIMEOUT_MS = 45_000;
 const BROWSER_PROFILES = ['chrome', 'firefox'];
@@ -117,7 +118,14 @@ export function createImpitFetch({ browsers = BROWSER_PROFILES } = {}) {
         // best effort
       }
     }
-    return client.fetch(url, { headers: init.headers });
+    // Własny nagłówek Cookie (np. wymuszenie kraju) nie może wyrzucić ciasteczek sesyjnych z jara: scalamy je.
+    let headers = init.headers;
+    const custom = headers?.Cookie ?? headers?.cookie;
+    if (custom) {
+      const { cookie: _lower, ...rest } = headers;
+      headers = { ...rest, Cookie: mergeCookieHeaders(client.cookieJar?.getCookieString(url) ?? '', custom) };
+    }
+    return client.fetch(url, { headers });
   };
 }
 
