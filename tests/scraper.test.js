@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { detectBotBlock, scrapePrice } from '../src/scraper.js';
+import * as cheerio from 'cheerio';
+import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain } from '../src/scraper.js';
 
 console.log('Uruchamianie testów detekcji blokad i Next.pl w price-tracker...');
 
@@ -509,6 +510,34 @@ assert.equal(detectBotBlock(404), false);
   });
   assert.equal(res.price, 49);
   assert.ok(!res.skipped);
+}
+
+// 25. JD Sports: kod z banera w osadzonym JSON-ie (HTML zakodowany URL-em) -> -15% od 300 zł, kod SANTA15
+{
+  const encoded = encodeURIComponent('<div>-15% od 300 zł|kod: SANTA15</div>');
+  const page = `<html><body><span class="price">139,99 zł</span>
+    <script>window.__WIDGETS__={"content":"<div class=\\"widget html_editor\\">${encoded}</div>","tooltip":null}</script></body></html>`;
+  assert.ok(isJdSportsDomain('jdsports.pl'));
+  const res = await scrapePrice('https://jdsports.pl/damskie/ubrania/t-shirty/p', 'span.price', '', 'jdsports.pl', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => page }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res.price, 139.99);
+  assert.ok(res.discount, 'powinien zostać wykryty rabat');
+  assert.equal(res.discount.value, 15);
+  assert.equal(res.discount.isPercent, true);
+  assert.equal(res.discount.couponCode, 'SANTA15');
+  assert.equal(res.discount.minOrderAmount, 300);
+}
+
+// 26. JD Sports: ten sam baner jako zwykły element DOM (po renderowaniu JS) oraz brak banera
+{
+  const dom = cheerio.load('<div class="promo"><span>-20% z kodem: WINTER20</span></div>');
+  const d = extractJdDiscount(dom, '<html></html>');
+  assert.equal(d.value, 20);
+  assert.equal(d.couponCode, 'WINTER20');
+  assert.equal(d.minOrderAmount, null);
+  assert.equal(extractJdDiscount(cheerio.load('<p>Bez promocji 139,99 zł</p>'), '<p>Bez promocji</p>'), null);
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

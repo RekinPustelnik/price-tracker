@@ -80,6 +80,7 @@ Przykładowe konfiguracje:
 - `modivo.pl` | `price > .price-container > .price-wrapper` | `promotion-badge`
 - `wojas.pl` | `#priceSelected` | `.box-list-product-code`
 - `zalando.pl` | `[data-testid="pdp-price-container"] span` | *(puste — kupony i progi pobierane automatycznie z danych strony)*
+- `jdsports.pl` | `span.price` | *(puste — kod z banera, np. „-15% od 300 zł | kod: SANTA15”, jest odczytywany automatycznie z danych strony; „-22%” przy cenie to zwykła obniżka i jest już w cenie)*
 
 ### 2. Utwórz Google Cloud Service Account
 1. Wejdź na [Google Cloud Console](https://console.cloud.google.com/), stwórz projekt i włącz **Google Sheets API**.

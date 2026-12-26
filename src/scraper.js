@@ -437,6 +437,15 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
         }
       }
 
+      // JD Sports: baner z kodem ("-15% od 300 zł | kod: SANTA15") siedzi w osadzonym JSON-ie (zakodowany URL-em)
+      if (isJdSportsDomain(domain) && !discount) {
+        const jdDiscount = extractJdDiscount($, html);
+        if (jdDiscount) {
+          discount = jdDiscount;
+          console.log(`  ✓ JD Sports: kod ${discount.couponCode}, wartość: ${discount.value}${discount.isPercent ? '%' : ' zł'}${discount.minOrderAmount ? ` (min. ${discount.minOrderAmount} zł)` : ''}`);
+        }
+      }
+
       // Próba ekstrakcji sprzedawcy (np. dla Zalando)
       let sellerName = null;
       const ldScripts = $('script[type="application/ld+json"]');
@@ -845,6 +854,58 @@ function extractZalandoIncentive($) {
         return parseZalandoIncentive(incObj);
       }
     } catch { /* fragment nie jest poprawnym JSON-em */ }
+  }
+  return null;
+}
+
+export function isJdSportsDomain(domain) {
+  return domain === 'jdsports.pl' || domain.endsWith('.jdsports.pl');
+}
+
+/**
+ * JD Sports: kod rabatowy z banera nad ceną (np. "-15% od 300 zł|kod: SANTA15").
+ * Treść banera nie jest renderowana po stronie serwera — leży w osadzonym JSON-ie jako HTML zakodowany
+ * URL-em (%3Cdiv%3E-15%25%20od%20300%20z%C5%82%7Ckod%3A%20SANTA15%3C%2Fdiv%3E). Po wykonaniu JS
+ * (przeglądarka headless) ten sam tekst jest zwykłym elementem DOM, więc sprawdzamy oba miejsca.
+ *
+ * @param {cheerio.CheerioAPI} $
+ * @param {string} html
+ * @returns {object|null} obiekt rabatu zgodny z parseZalandoIncentive (value, isPercent, couponCode, minOrderAmount...)
+ */
+export function extractJdDiscount($, html) {
+  const candidates = [];
+
+  // 1) Zakodowany URL-em HTML w JSON-ie: bierzemy tekst między najbliższymi tagami wokół "kod%3A"
+  const encoded = /kod%3A/gi;
+  let m;
+  while ((m = encoded.exec(html)) !== null) {
+    const start = html.lastIndexOf('%3E', m.index);
+    const endTag = html.indexOf('%3C', m.index);
+    if (start < 0 || endTag < 0 || endTag - start > 600) continue;
+    try {
+      candidates.push(decodeURIComponent(html.slice(start + 3, endTag)));
+    } catch {
+      /* uszkodzone kodowanie — pomijamy */
+    }
+  }
+
+  // 2) Zwykły tekst w DOM (po renderowaniu JS)
+  $('body *').each((_, el) => {
+    if (['script', 'style', 'noscript'].includes(el.tagName)) return;
+    const node = $(el);
+    if (node.children().length > 0) return;
+    const text = node.text().replace(/\s+/g, ' ').trim();
+    if (text.length < 120 && /kod(?:em)?:\s*[A-Z0-9_-]{3,}/i.test(text)) candidates.push(text);
+  });
+
+  for (const raw of candidates) {
+    const text = raw.replace(/\s+/g, ' ').trim();
+    const codeMatch = text.match(/kod(?:em)?:?\s*([A-Za-z0-9_-]{3,})/i);
+    if (!codeMatch) continue;
+    const message = text.split('|')[0].trim();
+    if (!/\d/.test(message)) continue;
+    const parsed = parseZalandoIncentive({ messageTemplate: message, couponCode: codeMatch[1].toUpperCase() });
+    if (parsed.value > 0) return parsed;
   }
   return null;
 }
