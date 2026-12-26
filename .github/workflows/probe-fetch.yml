@@ -41,6 +41,7 @@ jobs:
       - name: Diagnostyka pobierania
         env:
           PROBE_URLS: ${{ inputs.urls }}
+          PROBE_SAVE_DIR: ${{ runner.temp }}/probe-pages
         run: node scripts/probe-fetch.js "$RUNNER_TEMP/fetch-report.txt" $PROBE_URLS
 
       - name: Zapisz raport na gałęzi probe-report
@@ -55,6 +56,10 @@ jobs:
           git checkout --orphan probe-report
           git reset -q
           cp "$RUNNER_TEMP/fetch-report.txt" probe-report.txt
-          git add probe-report.txt
+          if [ -d "$RUNNER_TEMP/probe-pages" ]; then
+            mkdir -p probe-pages
+            cp "$RUNNER_TEMP"/probe-pages/*.html probe-pages/ 2>/dev/null || true
+          fi
+          git add probe-report.txt probe-pages 2>/dev/null || git add probe-report.txt
           git commit -q -m "probe: raport pobierania"
           git push --force origin probe-report

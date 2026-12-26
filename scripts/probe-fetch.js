@@ -16,6 +16,11 @@ if (!reportPath || urls.length === 0) {
   process.exit(1);
 }
 
+// Opcjonalnie: PROBE_SAVE_DIR=<katalog> zapisuje surowy HTML pierwszej udanej odpowiedzi (page-01.html, ...).
+const saveDir = process.env.PROBE_SAVE_DIR ? path.resolve(process.env.PROBE_SAVE_DIR) : null;
+if (saveDir) await mkdir(saveDir, { recursive: true });
+let pageNo = 0;
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const lines = [`Probe fetch ${new Date().toISOString()} (Node ${process.version})`, ''];
 
@@ -27,6 +32,8 @@ const strategies = [
 
 for (const url of urls) {
   lines.push(`URL: ${url}`);
+  pageNo += 1;
+  let saved = false;
   for (const [name, fetchFn] of strategies) {
     try {
       const started = Date.now();
@@ -34,6 +41,12 @@ for (const url of urls) {
       const body = res.ok ? await res.text() : '';
       const blocked = detectBotBlock(res.status, body);
       const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      if (saveDir && !saved && body && !blocked) {
+        const file = `page-${String(pageNo).padStart(2, '0')}.html`;
+        await writeFile(path.join(saveDir, file), body, 'utf8');
+        saved = true;
+        lines.push(`  (zapisano HTML jako ${file}, metoda: ${name})`);
+      }
       lines.push(`  ${name.padEnd(14)} HTTP ${res.status}  ${Date.now() - started} ms  html=${body.length}  zablokowane=${blocked}  tytul="${title}"`);
     } catch (err) {
       lines.push(`  ${name.padEnd(14)} BŁĄD ${String(err.message).slice(0, 120)}`);
