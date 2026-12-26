@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import * as cheerio from 'cheerio';
-import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain } from '../src/scraper.js';
+import { detectBotBlock, scrapePrice, extractJdDiscount, isJdSportsDomain, parseDiscountDomain, extractAnswearExtra } from '../src/scraper.js';
 
 console.log('Uruchamianie testów detekcji blokad i Next.pl w price-tracker...');
 
@@ -538,6 +538,56 @@ assert.equal(detectBotBlock(404), false);
   assert.equal(d.couponCode, 'WINTER20');
   assert.equal(d.minOrderAmount, null);
   assert.equal(extractJdDiscount(cheerio.load('<p>Bez promocji 139,99 zł</p>'), '<p>Bez promocji</p>'), null);
+}
+
+// 27. Answear: parser rabatu — goła plakietka -21% to przecena (null), rabatem jest "extra -5%"
+{
+  assert.equal(parseDiscountDomain('-21%', 'answear.com'), null);
+  const extra = parseDiscountDomain('extra -5% w koszyku*', 'answear.com');
+  assert.equal(extra.value, 5);
+  assert.equal(extra.isPercent, true);
+  assert.equal(parseDiscountDomain('-21%extra -5% w koszyku*', 'answear.com').value, 5, 'procent po słowie extra, nie pierwszy w tekście');
+  const withCode = parseDiscountDomain('extra -10% z kodem: AT*', 'answear.com');
+  assert.equal(withCode.value, 10);
+  assert.equal(withCode.couponCode, 'AT*');
+  assert.equal(parseDiscountDomain('-20% z kodem: SALE20!', 'answear.com').value, 20);
+  assert.equal(parseDiscountDomain('-20%', 'wearmedicine.com').value, 20, 'inne domeny zachowują dotychczasowe zachowanie');
+}
+
+// 28. Answear: scrapePrice — selektor rabatu dopasowuje kilka plakietek; "-21%" pomijamy, bierzemy "extra -5%" i próg z przypisu
+{
+  const page = `<html><body><div data-test="activeProductCard">
+    <span data-test="productLabel">-21%</span><span data-test="productLabel">extra -5% w koszyku*</span>
+    <div class="Price__wrapper__ab12"><div class="Price__priceSale__x"><span>175,99 zł</span></div></div>
+    <div class="club">Korzystaj z rabatu 10% od cen regularnych. Za ten produkt odłożysz do 18,00 zł</div>
+    <p>*extra -5% w koszyku przy zakupach za min. 399 zł.</p></div></body></html>`;
+  const priceSel = '[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]';
+  const discSel = '[data-test="activeProductCard"] [data-test="productLabel"]';
+  const res = await scrapePrice('https://answear.com/p/guess-1566928', priceSel, discSel, 'answear.com', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => page }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res.price, 175.99);
+  assert.equal(res.discount.value, 5, 'nie -21% (przecena) ani 10% (klub)');
+  assert.equal(res.discount.minOrderAmount, 399);
+
+  // selektor trafia tylko w plakietkę "-21%" -> rabat z tekstu strony (fallback)
+  const res2 = await scrapePrice('https://answear.com/p/guess-1566928', priceSel, '[data-test="productLabel"]:first-child', 'answear.com', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => page }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res2.discount.value, 5);
+  assert.equal(res2.discount.minOrderAmount, 399);
+
+  // strona bez rabatu extra -> brak rabatu (sama przecena)
+  const plain = `<html><body><span data-test="productLabel">-21%</span><div class="Price__wrapper__a"><div class="Price__priceSale__b"><span>175,99 zł</span></div></div></body></html>`;
+  const res3 = await scrapePrice('https://answear.com/p/x', priceSel, discSel, 'answear.com', {
+    fetchImpl: async () => ({ ok: true, status: 200, statusText: 'OK', text: async () => plain }),
+    retryDelayMs: 0,
+  });
+  assert.equal(res3.price, 175.99);
+  assert.equal(res3.discount ?? null, null);
+  assert.equal(extractAnswearExtra((await import('cheerio')).load('<p>Bez promocji</p>')), null);
 }
 
 console.log('✅ Wszystkie testy price-tracker zakończone sukcesem!');

@@ -155,7 +155,7 @@ Uruchamiane, gdy Faza 1 jest zablokowana (HTTP 403 lub strona-wyzwanie antybotow
 - **`parseDiscountDomain(text, domain)`**: Inteligentnie interpretuje informacje o rabatach:
   - **Wojas**: Wyciąga finalną cenę z tekstów typu *"Ten produkt kupisz za 181.30 zł z kodem EXTRA30"*.
   - **Modivo**: Wyciąga procent i kod promocyjny z tekstów typu *"extra -20% Kod: SEPT"*.
-  - **Answear**: Wyciąga procent i kody ze znakami specjalnymi.
+  - **Answear**: Wyciąga procent i kody ze znakami specjalnymi. Rabatem dodatkowym jest tylko tekst z „extra” lub „kod” (np. „extra -5% w koszyku*”). Goła plakietka „-21%” to przecena już zawarta w cenie i jest pomijana. Selektor rabatu może dopasować kilka plakietek (sprawdzane są wszystkie), a próg zamówienia („przy zakupach za min. 399 zł”) jest czytany z przypisu na stronie (`extractAnswearExtra`), który służy też jako zapasowe źródło rabatu.
   - **Domyślnie**: Szuka symbolu `%` lub pierwszej liczby w tekście (np. `EXTRA30` $\rightarrow$ 30%).
 - **`extractZalandoIncentive($)`**: Dedykowany parser dla Zalando (`zalando.pl`, `zalando.de` itp.):
   - Automatycznie przeszukuje tagi `<script>` zawierające pamięć podręczną Apollo/GraphQL (`hydratePartial`).
