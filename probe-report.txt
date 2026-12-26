@@ -1,0 +1,29 @@
+Probe fetch 2026-12-26T19:31:38.005Z (Node v20.20.2)
+
+URL: https://www.annsummers.com/p/lingerie/bodies/wicked-temptations-pu-lingerie-body---black/2028304.html
+  zwykly fetch   HTTP 403  284 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-01.html, metoda: impit chrome)
+  impit chrome   HTTP 200  1190 ms  html=335839  zablokowane=false  tytul="Wicked Temptations PU Lingerie Body - Black | Ann Summers"
+  impit firefox  HTTP 200  789 ms  html=335835  zablokowane=false  tytul="Wicked Temptations PU Lingerie Body - Black | Ann Summers"
+  scrapePrice    cena=210 blocked=false error=-
+
+URL: https://www.annsummers.com/p/lingerie/hosiery-stockings/wet-look-hold-ups---black/2009403.html
+  zwykly fetch   HTTP 403  43 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-02.html, metoda: impit chrome)
+  impit chrome   HTTP 200  336 ms  html=321770  zablokowane=false  tytul="Wet Look Hold Ups - Black | Ann Summers"
+  impit firefox  HTTP 200  340 ms  html=321770  zablokowane=false  tytul="Wet Look Hold Ups - Black | Ann Summers"
+  scrapePrice    cena=105 blocked=false error=-
+
+URL: https://www.annsummers.com/p/clothing/skirts-leggings/pu-seamed-high-waisted-leggings---black/2004953.html
+  zwykly fetch   HTTP 403  39 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-03.html, metoda: impit chrome)
+  impit chrome   HTTP 200  335 ms  html=347403  zablokowane=false  tytul="PU Seamed High-Waisted Leggings - Black | Ann Summers"
+  impit firefox  HTTP 200  405 ms  html=347409  zablokowane=false  tytul="PU Seamed High-Waisted Leggings - Black | Ann Summers"
+  scrapePrice    cena=145 blocked=false error=-
+
+URL: https://www.annsummers.com/p/lingerie/hosiery-stockings/pu-suspender-belt-stockings-set---black/2007298.html
+  zwykly fetch   HTTP 403  41 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-04.html, metoda: impit chrome)
+  impit chrome   HTTP 200  341 ms  html=337628  zablokowane=false  tytul="PU Suspender Belt &amp; Stockings Set - Black | Ann Summers"
+  impit firefox  HTTP 200  878 ms  html=337636  zablokowane=false  tytul="PU Suspender Belt &amp; Stockings Set - Black | Ann Summers"
+  scrapePrice    cena=195 blocked=false error=-
