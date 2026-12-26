@@ -21,11 +21,14 @@ const saveDir = process.env.PROBE_SAVE_DIR ? path.resolve(process.env.PROBE_SAVE
 if (saveDir) await mkdir(saveDir, { recursive: true });
 let pageNo = 0;
 
+// Opcjonalnie: PROBE_COOKIE="a=b; c=d" dodaje nagłówek Cookie do wszystkich zapytań (np. wymuszenie kraju/waluty).
+const extraHeaders = process.env.PROBE_COOKIE ? { Cookie: process.env.PROBE_COOKIE } : {};
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const lines = [`Probe fetch ${new Date().toISOString()} (Node ${process.version})`, ''];
 
 const strategies = [
-  ['zwykly fetch', async (url) => globalThis.fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'pl-PL,pl;q=0.9' }, signal: AbortSignal.timeout(30_000), redirect: 'follow' })],
+  ['zwykly fetch', async (url) => globalThis.fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'pl-PL,pl;q=0.9', ...extraHeaders }, signal: AbortSignal.timeout(30_000), redirect: 'follow' })],
   ['impit chrome', createImpitFetch({ browsers: ['chrome'] })],
   ['impit firefox', createImpitFetch({ browsers: ['firefox'] })],
 ];
@@ -37,7 +40,7 @@ for (const url of urls) {
   for (const [name, fetchFn] of strategies) {
     try {
       const started = Date.now();
-      const res = await fetchFn(url, { headers: { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', Referer: new URL(url).origin + '/' } });
+      const res = await fetchFn(url, { headers: { 'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7', Referer: new URL(url).origin + '/', ...extraHeaders } });
       const body = res.ok ? await res.text() : '';
       const blocked = detectBotBlock(res.status, body);
       const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);

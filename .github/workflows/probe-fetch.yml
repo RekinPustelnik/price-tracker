@@ -10,6 +10,11 @@ on:
         required: true
         default: 'https://www.guess.com/pl-pl/guess-jeans/kobiety/odziez/swetry/bluza-z-kapturem-i-nadrukiem-zapinana-na-zamek-na-calej-dlugosci-szary/W6BQ17K6631-H91N.html https://gildia.pl/tomb-raider-archiwa-tom-1-wyd-2025.html https://www.next.pl/pl/style/sv090352/v45077'
         type: string
+      cookie:
+        description: 'Opcjonalny nagłówek Cookie (np. wymuszenie kraju)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -41,6 +46,7 @@ jobs:
       - name: Diagnostyka pobierania
         env:
           PROBE_URLS: ${{ inputs.urls }}
+          PROBE_COOKIE: ${{ inputs.cookie }}
           PROBE_SAVE_DIR: ${{ runner.temp }}/probe-pages
         run: node scripts/probe-fetch.js "$RUNNER_TEMP/fetch-report.txt" $PROBE_URLS
 
