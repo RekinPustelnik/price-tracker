@@ -81,8 +81,8 @@ Funkcja `parsePrice(text)` zdefiniowana w [src/scraper.js](file:///D:/Programowa
 Skrypt umożliwia podanie selektora rabatu w polu `discount` w `src/domains.js` (lub nadpisanie w kolumnie **D zakładki `Produkty`**). Odczytany tekst jest przetwarzany w zależności od domeny:
 
 1. **Wojas (`wojas.pl`)**:
-   - Sklep podaje informację np. *"Ten produkt kupisz za 181.30 zł z kodem EXTRA30"*.
-   - Skrypt wyciąga z tekstu kwotę `181.30` oraz kod rabatowy `EXTRA30` i traktuje tę kwotę jako bezpośrednią cenę finalną po rabacie.
+   - Rabat jest czytany w kodzie (selektor rabatu nie jest potrzebny). Baner ma np. postać *"Przy zakupach za min. 399zł ten produkt kupisz z rabatem 20% KOD: WISH20"*: bot bierze -20%, kod `WISH20` i próg 399 zł (próg to nie rabat ani cena), a datę końca z licznika promocji.
+   - Obsługiwane są też starsze formaty: cena finalna (*"kupisz za 181.30 zł z kodem EXTRA30"*, kwota traktowana jako cena po rabacie) i rabat kwotowy (*"z rabatem 50 zł"*).
 2. **Modivo (`modivo.pl`)**:
    - Sklep wyświetla badge np. *"extra -20% Kod: SEPT"*.
    - Skrypt wyciąga wartość procentową (`20%`) oraz kod promocyjny, a następnie sam oblicza cenę po rabacie z ceny bazowej.
