@@ -452,6 +452,13 @@ async function fetchAndParse(targetUrl, selector, discountSelector, headers, max
         if (extra) console.log(`  ✓ Answear: extra -${extra.value}% w koszyku${extra.minOrderAmount ? ` (min. ${extra.minOrderAmount} zł)` : ''}`);
         if (club) console.log(`  ✓ Answear Club: ${club.value.toFixed(2)} zł (-${ANSWEAR_CLUB.percent}% od ceny regularnej)`);
         discount = pickBestAnswearDiscount(price, extra, club);
+      } else if (isWojasDomain(domain)) {
+        // Wojas: baner z kodem + data końca z licznika (poza elementem z tekstem), czytane w kodzie — patrz extractWojasPromo
+        discount = extractWojasPromo($);
+        if (discount) {
+          const val = discount.isFinalPrice ? `cena ${discount.value} zł` : `${discount.value}${discount.isPercent ? '%' : ' zł'}`;
+          console.log(`  ✓ Wojas: ${discount.rawCode ?? 'rabat'} (${val}${discount.minOrderAmount ? `, min. ${discount.minOrderAmount} zł` : ''}${discount.expiresAt ? ', z datą końca' : ''})`);
+        }
       } else if (discountSelector) {
         const cloneDesc = $(discountSelector).first().clone();
         cloneDesc.find('script, style, noscript').remove();
@@ -824,6 +831,75 @@ export function parsePromoExpiry(text) {
   return null;
 }
 
+export function isWojasDomain(domain) {
+  return domain === 'wojas.pl' || domain === 'wojas.com';
+}
+
+/**
+ * Tekst baneru Wojas, np. "Przy zakupach za min. 399zł ten produkt kupisz z rabatem 20% KOD: WISH20"
+ * albo (starszy format) "ten produkt kupisz za 207,20 zł z kodem WISH20".
+ * Kolejność: cena finalna ("kupisz za X zł") > procent ("rabatem 20%") > kwota ("rabatem 50 zł").
+ * "min. 399zł" to próg zamówienia, a nie rabat ani cena produktu.
+ */
+export function parseWojasPromoText(text, expiresAt = null) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+
+  const codeMatch = t.match(/kod(?:em)?:?\s+([A-Za-z0-9_-]{3,})/i);
+  const couponCode = codeMatch ? codeMatch[1].toUpperCase() : null;
+  const minMatch = t.match(/min\.?\s*([\d\s.,]*\d)\s*zł/i);
+  const minOrderAmount = minMatch ? parsePrice(minMatch[1]) : null;
+  const base = { couponCode, minOrderAmount, expiresAt, rawCode: couponCode ? `Kod: ${couponCode}` : null };
+
+  const finalMatch = t.match(/kupisz\s+za\s*([\d\s.,]*\d)\s*zł/i);
+  if (finalMatch) return { ...base, isFinalPrice: true, value: parsePrice(finalMatch[1]) };
+
+  const pctMatch = t.match(/rabat(?:em|u)?\s*(?:w\s+wysoko[sś]ci\s*)?-?\s*(\d+(?:[.,]\d+)?)\s*%/i) || t.match(/-?\s*(\d+(?:[.,]\d+)?)\s*%/);
+  if (pctMatch) return { ...base, isPercent: true, value: parsePrice(pctMatch[1]) };
+
+  const amountMatch = t.match(/rabat(?:em|u)?\s*(?:w\s+wysoko[sś]ci\s*)?-?\s*(\d[\d\s.,]*)\s*zł/i);
+  if (amountMatch) return { ...base, isPercent: false, value: parsePrice(amountMatch[1]) };
+
+  // Starszy format bez słowa "kupisz": "za 207,20 zł z kodem X" (nie myl z progiem "za min. 399zł")
+  if (!/min\.?\s*\d/i.test(t)) {
+    const legacy = t.match(/\bza\s*([\d\s.,]*\d)\s*zł/i);
+    if (legacy) return { ...base, isFinalPrice: true, value: parsePrice(legacy[1]) };
+  }
+  return null;
+}
+
+/** "2026-12-30 23:59:00" (czas polski) → sekundy epoch; null dla niepoprawnej daty. */
+export function warsawDateTimeToEpoch(text) {
+  const m = String(text ?? '').match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = [m[1], m[2], m[3], m[4], m[5], m[6] ?? '0'].map(Number);
+  const asUtc = Date.UTC(y, mo - 1, d, h, mi, sec);
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Warsaw', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(asUtc));
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  const shown = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'));
+  const epoch = Math.floor((asUtc - (shown - asUtc)) / 1000);
+  return Number.isFinite(epoch) ? epoch : null;
+}
+
+/**
+ * Promocja Wojas z karty produktu: tekst z `.box-list-product-code` (bez przycisku "Skopiuj kod")
+ * i data końca z licznika `.promo-countdown[data-end]` (np. "2026-12-30 23:59:00").
+ */
+export function extractWojasPromo($) {
+  const box = $('.box-list-product-code').first();
+  if (!box.length) return null;
+  const clone = box.clone();
+  clone.find('button, script, style, input, svg').remove();
+  const text = clone.text().replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const end = $('.promo-countdown[data-end]').first().attr('data-end');
+  const expiresAt = warsawDateTimeToEpoch(end) ?? parsePromoExpiry(text);
+  return parseWojasPromoText(text, expiresAt);
+}
+
 /**
  * Parsuje tekst rabatu w zależności od domeny.
  * Zwraca { value, isPercent, isFinalPrice, couponCode, expiresAt, rawCode }
@@ -833,24 +909,11 @@ export function parseDiscountDomain(text, domain) {
 
   const expiresAt = parsePromoExpiry(text);
   
-  if (domain === 'wojas.pl' || domain === 'wojas.com') {
-    let finalPrice = null;
-    let couponCode = null;
-    const priceMatch = text.match(/za\s*([\d\s.,]+)\s*zł/i);
-    if (priceMatch) finalPrice = parsePrice(priceMatch[1]);
-    const codeMatch = text.match(/kodem\s*([a-zA-Z0-9_-]+)/i);
-    if (codeMatch) couponCode = codeMatch[1].toUpperCase();
-    if (finalPrice !== null) {
-      return {
-        isFinalPrice: true,
-        value: finalPrice,
-        couponCode,
-        expiresAt,
-        rawCode: couponCode ? `Kod: ${couponCode}` : null,
-      };
-    }
+  if (isWojasDomain(domain)) {
+    const promo = parseWojasPromoText(text, expiresAt);
+    if (promo) return promo;
   }
-  
+
   if (domain === 'modivo.pl') {
     let discountVal = null;
     let couponCode = null;

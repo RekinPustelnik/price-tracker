@@ -27,9 +27,10 @@ const expected = ['annsummers.com', 'footshop.pl', 'desigual.com', 'gildia.pl', 
 for (const d of expected) assert.ok(DOMAIN_RULES[d], `brak wpisu dla ${d}`);
 assert.equal(Object.keys(DOMAIN_RULES).length, expected.length);
 
-// 4. dane zgodne z arkuszem (rabaty Modivo i Wojas pochodzą z selektora)
+// 4. dane zgodne z arkuszem (rabat Modivo z selektora; Wojas czyta rabat w kodzie)
 assert.equal(DOMAIN_RULES['modivo.pl'].discount, '.promotion-badge');
-assert.equal(DOMAIN_RULES['wojas.pl'].discount, '.box-list-product-code');
+assert.equal(DOMAIN_RULES['wojas.pl'].price, '#priceSelected');
+assert.equal(DOMAIN_RULES['wojas.pl'].discount, undefined);
 assert.equal(DOMAIN_RULES['jdsports.pl'].price, 'span.price');
 
 // 5. klucze znormalizowane, a każdy selektor jest poprawnym CSS (cheerio rzuca wyjątek przy błędnym)

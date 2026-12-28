@@ -3,7 +3,7 @@
 //
 // Klucz to domena bez „www.” (subdomeny są dopasowywane automatycznie, np. m.modivo.pl → modivo.pl).
 //   price    — selektor ceny; opcjonalny, gdy strona ma cenę w JSON-LD / meta (wtedy bot znajdzie ją sam).
-//   discount — selektor rabatu (opcjonalny); Zalando, JD Sports i Answear czytają rabaty w kodzie.
+//   discount — selektor rabatu (opcjonalny); Zalando, JD Sports, Answear i Wojas czytają rabaty w kodzie.
 //   cookie   — ciasteczko wysyłane do sklepu (opcjonalne), np. wymuszenie kraju i waluty (patrz annsummers.com).
 //
 // Kolejność szukania ceny:
@@ -20,7 +20,7 @@ export const DOMAIN_RULES = {
   'zalando.pl': { price: '[data-testid="pdp-price-container"] span' },
   'perfectblue.pl': { price: 'p.price-on-sale > *:not(del)' },
   'modivo.pl': { price: '.price > .price-container > .price-wrapper', discount: '.promotion-badge' },
-  'wojas.pl': { price: '#priceSelected', discount: '.box-list-product-code' },
+  'wojas.pl': { price: '#priceSelected' }, // rabat i data końca czytane w kodzie (extractWojasPromo)
   'answear.com': {
     price: '[class*="Price__wrapper__"] [class*="priceSale"] span, [class*="Price__wrapper__"] [class*="priceRegular"]',
   },

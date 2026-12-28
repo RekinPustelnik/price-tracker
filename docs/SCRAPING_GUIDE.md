@@ -103,7 +103,7 @@ Skrypt umożliwia podanie selektora rabatu w polu `discount` w `src/domains.js` 
 |---|---|---|---|
 | **footshop.pl** | `[itemprop="price"]` | — | Pobiera cenę z mikrodanych Schema. |
 | **modivo.pl** | `price > .price-container > .price-wrapper` | `promotion-badge` | Pobiera bazę i badge rabatowy. |
-| **wojas.pl** | `#priceSelected` | `.box-list-product-code` | Wyciąga cenę z kodem EXTRA. |
+| **wojas.pl** | `#priceSelected` | *(w kodzie)* | Rabat i datę końca bot czyta sam z baneru `.box-list-product-code` i licznika `.promo-countdown`; selektor rabatu nie jest potrzebny. |
 | **zalando.pl** | `[data-testid="pdp-price-container"] span` | *(automat GraphQL)* | Rabat i progi wykrywane automatycznie + reguła stałego rabatu prywatnego (`ZALANDO_CUSTOM_PROMO`). Przechodzi zwykłym pobraniem. |
 | **jdsports.pl** | `span.price` | *(automat)* | Kod z banera („-15% od 300 zł \| kod: SANTA15”) odczytywany automatycznie z osadzonego JSON-a (`extractJdDiscount`). „-22%” przy cenie to zwykła przecena, już w cenie. |
 | **guess.eu** | `.price .sales .value` | — | Omija starą cenę w `.price__strike-through-detail`. Z domowego IP przechodzi przez Impit; z GitHub Actions blokowany (403). |
