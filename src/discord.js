@@ -21,19 +21,23 @@ export async function sendPriceAlert(
     return;
   }
 
-  const { couponCode = null, expiresAt = null, ogImage = null, minOrderAmount = null, messageTemplate = null } = options;
+  const { couponCode = null, expiresAt = null, ogImage = null, minOrderAmount = null, messageTemplate = null, priceKind = null, lowestEver = null } = options;
 
   let domain = '';
   try {
     domain = new URL(product.url).hostname.replace(/^www\./, '');
   } catch (e) {}
 
+  // Rodzaj alertu: próg z arkusza ma pierwszeństwo, potem rekord / powrót do najniższej ceny / zwykły spadek
+  const kindStyle = {
+    record: { title: '🏆 Najniższa cena w historii!', color: 0xffc107 },
+    back: { title: '🔁 Ponownie w najniższej cenie', color: 0x2196f3 },
+  }[priceKind] ?? { title: '📉 Spadek ceny', color: 0x00c853 };
+
   const embed = {
-    title: isBelowAlert
-      ? '🚨 ALERT CENOWY — cena poniżej progu!'
-      : '📉 Spadek ceny',
+    title: isBelowAlert ? '🚨 ALERT CENOWY — cena poniżej progu!' : kindStyle.title,
     description: `**[${product.nazwa}](${product.url})**`,
-    color: isBelowAlert ? 0xff0000 : 0x00c853,
+    color: isBelowAlert ? 0xff0000 : kindStyle.color,
     fields: [
       {
         name: 'Cena bazowa',
@@ -74,6 +78,19 @@ export async function sendPriceAlert(
         inline: true,
       });
     }
+  }
+
+  // Kontekst najniższej ceny z historii (przed tym sprawdzeniem)
+  if (lowestEver !== null && lowestEver !== undefined) {
+    const lowestLabel = {
+      record: '🏆 Poprzedni rekord',
+      back: '🔁 Najniższa w historii',
+    }[priceKind] ?? 'Najniższa dotychczas';
+    embed.fields.push({
+      name: lowestLabel,
+      value: priceKind === 'back' ? `**${lowestEver.toFixed(2)} zł** (tyle co teraz)` : `${lowestEver.toFixed(2)} zł`,
+      inline: true,
+    });
   }
 
   // Feature 5: Kod rabatowy do 1-tap kopiowania

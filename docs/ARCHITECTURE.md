@@ -118,7 +118,7 @@ Odpowiada za sterowanie całym procesem wykonawczym:
    - W przypadku sukcesu:
      - Wylicza cenę po rabacie (obsługuje procenty, kwoty oraz dedykowaną logikę sklepów np. Modivo, Wojas).
      - Aktualizuje najniższą historyczną cenę regularną oraz najniższą cenę po rabacie.
-     - Wykrywa spadek ceny (bazy lub po rabacie) oraz przekroczenie progu alertu priorytetowego (`alertPonizej`).
+     - Decyzję o alercie podejmuje `classifyPriceChange` (`src/price-change.js`): porównuje cenę do zapłaty (niższa z bazowej i z rabatem, rabat liczony od nowej ceny bazowej) z poprzednią i z najniższą zapisaną w historii (kolumny H i I). Rodzaje alertu: 🏆 *record* (niższa niż kiedykolwiek), 🔁 *back* (równa najniższej w historii, czyli „ponownie w najniższej cenie”), 📉 *drop* (zwykły spadek powyżej najniższej). Rabat, który „wrócił” (poprzednio brak rabatu, cena bazowa bez zmian) i daje cenę wyższą niż najniższa w historii, nie wywołuje alertu (strony włączają i wyłączają banery z kodem); `ALERT_DISCOUNT_ABOVE_LOWEST=1` przywraca takie alerty. Spadek ceny bazowej połączony ze zniknięciem rabatu, po którym cena do zapłaty wzrosła, nie jest spadkiem. Próg `alertPonizej` zawsze wywołuje alert 🚨.
      - Wysyła alert na Discord (`sendPriceAlert`).
      - Aktualizuje arkusz (`updatePrice`) zapisując nowe ceny, rabaty, datę sprawdzenia oraz zerując licznik błędów do `0`.
    - Wprowadza opóźnienie 500 ms (`setTimeout`) pomiędzy zapytaniami.
@@ -190,7 +190,7 @@ Zarządza dwukierunkową komunikacją z Google Sheets API:
 Wysyła estetyczne powiadomienia (Embedy) na webhook Discord:
 - **Alert o spadku ceny (`sendPriceAlert`)**:
   - Prezentuje starą i nową cenę regularną oraz cenę po rabacie (z wyliczonym zyskiem).
-  - Zielony pasek boczny dla standardowego spadku ceny.
+  - Tytuł i kolor zależą od rodzaju alertu: 🏆 złoty (nowa najniższa cena w historii), 🔁 niebieski (ponownie w najniższej cenie), 📉 zielony (zwykły spadek). Pole z najniższą dotychczasową ceną pokazuje kontekst (poprzedni rekord lub „tyle co teraz”).
   - Czerwony pasek z oznaczeniem 🚨, gdy cena osiągnęła próg `alertPonizej`.
 - **Alert o błędach (`sendErrorAlert`)**:
   - Czerwony pasek ostrzegawczy wysyłany po osiągnięciu 5 kolejnych błędów dla produktu.

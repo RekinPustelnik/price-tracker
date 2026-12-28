@@ -20,6 +20,7 @@ Bezserwerowy, zautomatyzowany tracker cen produktów ze sklepów internetowych. 
   - **Faza 2 (Proxy Fallback)**: Automatyczne przekierowanie przez **ScraperAPI** w przypadku wykrycia blokad (HTTP 403 / Cloudflare).
 - 🔢 **Inteligentny parser cen (`parsePrice`)**: Niezawodnie obsługuje formaty polskie i międzynarodowe (`1 234,56 zł`, `1,234.56`, `239,99 zł.` itp.).
 - 🏷️ **Inteligentne kupony i rabaty**: Automatyczna detekcja kodów promocyjnych (np. Zalando, Modivo, Wojas, Answear). Dla rabatów kwotowych z minimalnym zamówieniem (np. Zalando -50 zł od 300 zł) system wylicza rzeczywisty rabat proporcjonalnie przy dobitce koszyka (+10 zł), gdy cena produktu jest poniżej progu.
+- 🏆 **Mądre alerty cenowe**: porównanie ceny do zapłaty (z rabatem liczonym od aktualnej ceny bazowej) z poprzednią i z najniższą w historii. Osobne komunikaty: „🏆 Najniższa cena w historii”, „🔁 Ponownie w najniższej cenie” i zwykły „📉 Spadek ceny”. Powracający rabat droższy niż najniższa zapisana cena jest pomijany (strony włączają i wyłączają banery z kodem).
 - 📈 **Śledzenie historii**: Automat zapisuje bieżącą cenę, historycznie najniższą cenę oraz dokładny znacznik czasu ostatniej weryfikacji.
 
 ---
@@ -95,6 +96,7 @@ W swoim repozytorium na GitHubie przejdź do **Settings → Secrets and variable
 | `SCRAPER_API_KEY` | *(Opcjonalnie)* Darmowy klucz z [ScraperAPI](https://www.scraperapi.com/) do omijania blokad |
 | `SCRAPER_API_ONCE_PER_DAY` | *(Opcjonalnie)* `0` wyłącza limit „ScraperAPI maks. raz dziennie na produkt” (domyślnie włączony) |
 | `PRICE_CURRENCY` | *(Opcjonalnie)* oczekiwana waluta cen z danych strukturalnych (domyślnie `PLN`). Cena w innej walucie (np. USD z lokalizacji IP serwera) jest błędem, a nie zapisem w arkuszu. `any` wyłącza kontrolę |
+| `ALERT_DISCOUNT_ABOVE_LOWEST` | *(Opcjonalnie)* `1` przywraca alerty o powracającym rabacie, nawet gdy cena jest wyższa niż najniższa zapisana w historii (domyślnie pomijane) |
 | `ANSWEAR_CLUB` | *(Opcjonalnie)* `0` wyłącza doliczanie rabatu Answear Club (stałe 10% od ceny regularnej; domyślnie włączone) |
 
 Po dodaniu sekretów przejdź do zakładki **Actions** w GitHubie i uruchom wybrany workflow (Pełny lub Szybki) ręcznie, używając przycisku *Run workflow*.

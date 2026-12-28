@@ -2,6 +2,7 @@ import { scrapePrice, isZalandoDomain, closeBrowsers } from './scraper.js';
 import { getProducts, updatePrice, incrementErrorCount } from './sheets.js';
 import { findDomainRule } from './domains.js';
 import { evaluateDiscount } from './discount.js';
+import { classifyPriceChange } from './price-change.js';
 import { sendPriceAlert, sendErrorAlert } from './discord.js';
 import { wasCheckedToday, dailyLimitEnabled } from './daily-limit.js';
 
@@ -180,10 +181,6 @@ async function main() {
     const oldPrice = product.cena;
     const oldDiscountedPrice = product.cenaZRabatem;
 
-    // Obliczamy efektywne ceny (uwzględniając rabat jeśli istnieje)
-    const effectiveOld = oldDiscountedPrice !== null ? oldDiscountedPrice : oldPrice;
-    const effectiveNew = newDiscountedPrice !== null ? newDiscountedPrice : newPrice;
-    
     const lowest = product.najnizsza === null ? newPrice : Math.min(product.najnizsza, newPrice);
     let lowestDiscounted = product.najnizszaZRabatem;
     if (newDiscountedPrice !== null) {
@@ -197,23 +194,25 @@ async function main() {
 
     console.log(`  Poprzednia cena: ${oldPrice ?? 'brak'} (z rabatem: ${oldDiscountedPrice ?? 'brak'})`);
 
-    // Spadek ceny jeśli efektywna cena spadła (np. pojawił się nowy rabat lub obniżono cenę)
-    let isPriceDrop = false;
-    if (effectiveOld !== null && effectiveNew < effectiveOld) {
-      isPriceDrop = true;
-    } else if (oldPrice !== null && newPrice < oldPrice) {
-      isPriceDrop = true;
-    }
-
-    let isAlertDrop = false;
-    if (product.alertPonizej !== null) {
-       if (effectiveNew !== null && effectiveNew <= product.alertPonizej) {
-          isAlertDrop = true;
-       }
-    }
+    // Cena do zapłaty (niższa z bazowej i z rabatem, rabat liczony od NOWEJ ceny bazowej) vs poprzednia i najniższa w historii.
+    const effectiveNewPrice = newDiscountedPrice !== null ? Math.min(newPrice, newDiscountedPrice) : newPrice;
+    const isAlertDrop = product.alertPonizej !== null && effectiveNewPrice <= product.alertPonizej;
+    const change = classifyPriceChange({
+      oldPrice,
+      oldDiscountedPrice,
+      newPrice,
+      newDiscountedPrice,
+      lowestBase: product.najnizsza,
+      lowestDiscounted: product.najnizszaZRabatem,
+      belowThreshold: isAlertDrop,
+    });
+    const isPriceDrop = change.alert;
+    const effectiveOld = change.effectiveOld;
+    const effectiveNew = change.effectiveNew;
 
     if (isPriceDrop) {
-      console.log(`  📉 Spadek ceny! (Efektywna: ${effectiveOld} zł → ${effectiveNew} zł)`);
+      const kindLabel = { record: '🏆 Najniższa cena w historii!', back: '🔁 Ponownie w najniższej cenie', drop: '📉 Spadek ceny!' }[change.kind];
+      console.log(`  ${kindLabel} (Efektywna: ${effectiveOld} zł → ${effectiveNew} zł; najniższa dotąd: ${change.lowestEver ?? 'brak'} zł)`);
       stats.priceDrops++;
       if (isAlertDrop) {
         console.log(`  🚨 ALERT: Cena poniżej progu ${product.alertPonizej} zł!`);
@@ -234,6 +233,8 @@ async function main() {
             ogImage: result.ogImage,
             minOrderAmount: chosenDiscount?.minOrderAmount || null,
             messageTemplate: chosenDiscount?.messageTemplate || null,
+            priceKind: change.kind,
+            lowestEver: change.lowestEver,
           }
         );
       } else {
@@ -241,6 +242,10 @@ async function main() {
       }
     } else if (oldPrice === null) {
       console.log(`  📝 Pierwsze sprawdzenie — zapisuję ceny`);
+    } else if (change.reason === 'discount-above-lowest') {
+      console.log(`  — Rabat wrócił, ale cena ${effectiveNew} zł jest wyższa niż najniższa zapisana (${change.lowestEver} zł) — bez alertu`);
+    } else if (change.reason === 'effective-up') {
+      console.log(`  — Cena bazowa spadła, ale rabat zniknął i cena do zapłaty wzrosła (${effectiveOld} zł → ${effectiveNew} zł) — bez alertu`);
     } else {
       console.log(`  — Brak spadków (Baza: ${newPrice}, Rabat: ${newDiscountedPrice ?? 'brak'})`);
     }
