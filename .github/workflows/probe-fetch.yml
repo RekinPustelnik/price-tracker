@@ -48,6 +48,7 @@ jobs:
           PROBE_URLS: ${{ inputs.urls }}
           PROBE_COOKIE: ${{ inputs.cookie }}
           PROBE_SCRAPE: '1'
+          PROBE_SAVE_ALL: '1'
           PROBE_SAVE_DIR: ${{ runner.temp }}/probe-pages
         run: node scripts/probe-fetch.js "$RUNNER_TEMP/fetch-report.txt" $PROBE_URLS
 

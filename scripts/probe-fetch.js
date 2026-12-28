@@ -45,8 +45,10 @@ for (const url of urls) {
       const body = res.ok ? await res.text() : '';
       const blocked = detectBotBlock(res.status, body);
       const title = (body.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-      if (saveDir && !saved && body && !blocked) {
-        const file = `page-${String(pageNo).padStart(2, '0')}.html`;
+      if (saveDir && (!saved || process.env.PROBE_SAVE_ALL === '1') && body && !blocked) {
+        const file = process.env.PROBE_SAVE_ALL === '1'
+          ? `page-${String(pageNo).padStart(2, '0')}-${name.replace(/\s+/g, '-')}.html`
+          : `page-${String(pageNo).padStart(2, '0')}.html`;
         await writeFile(path.join(saveDir, file), body, 'utf8');
         saved = true;
         lines.push(`  (zapisano HTML jako ${file}, metoda: ${name})`);
