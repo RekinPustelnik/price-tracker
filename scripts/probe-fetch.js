@@ -62,7 +62,7 @@ for (const url of urls) {
       const host = new URL(url).hostname.replace(/^www\./, '');
       const rule = findDomainRule(host);
       const res = await scrapePrice(url, rule?.price ?? '', rule?.discount ?? '', host, { mode: 'cloud', retryDelayMs: 0, cookie: rule?.cookie });
-      lines.push(`  scrapePrice    cena=${res.price} blocked=${res.blocked ?? false} error=${res.error ?? '-'}`);
+      lines.push(`  scrapePrice    cena=${res.price} blocked=${res.blocked ?? false} error=${res.error ?? "-"} rabat=${JSON.stringify(res.discount ?? null)}`);
     } catch (err) {
       lines.push(`  scrapePrice    BŁĄD ${String(err.message).slice(0, 160)}`);
     }
