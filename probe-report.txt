@@ -1,0 +1,17 @@
+Probe fetch 2026-12-31T09:45:56.365Z (Node v20.20.2)
+
+URL: https://www.vinted.pl/catalog?search_by_image_id=06_00c95_MvMTCZ2Vwi5Ffam7xVzV2gUX&brand_ids[]=491&time=1798664807&size_ids[]=4&size_ids[]=5&size_ids[]=6
+  zwykly fetch   HTTP 403  141 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-01-impit-chrome.html, metoda: impit chrome)
+  impit chrome   HTTP 200  991 ms  html=2866429  zablokowane=false  tytul="Przedmioty | Vinted"
+  (zapisano HTML jako page-01-impit-firefox.html, metoda: impit firefox)
+  impit firefox  HTTP 200  1170 ms  html=2866382  zablokowane=false  tytul="Przedmioty | Vinted"
+  scrapePrice    cena=null blocked=false error=Brak selektora, a strona nie ma ceny w JSON-LD/meta (dodaj selektor w src/domains.js albo w kolumnie C arkusza) rabat=null
+
+URL: https://www.vinted.pl/catalog?brand_ids[]=491&size_ids[]=4&size_ids[]=5&size_ids[]=6&order=newest_first
+  zwykly fetch   HTTP 403  49 ms  html=0  zablokowane=true  tytul=""
+  (zapisano HTML jako page-02-impit-chrome.html, metoda: impit chrome)
+  impit chrome   HTTP 200  657 ms  html=3823867  zablokowane=false  tytul="Przedmioty | Vinted"
+  (zapisano HTML jako page-02-impit-firefox.html, metoda: impit firefox)
+  impit firefox  HTTP 200  697 ms  html=3823820  zablokowane=false  tytul="Przedmioty | Vinted"
+  scrapePrice    cena=null blocked=false error=Brak selektora, a strona nie ma ceny w JSON-LD/meta (dodaj selektor w src/domains.js albo w kolumnie C arkusza) rabat=null
